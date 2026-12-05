@@ -15,6 +15,7 @@ from flask_cors import CORS
 import config
 import history
 from diagnosis import diagnose
+from docker_control import run_container
 from fixes import FIXES
 from sandbox import test_db_fix, test_fix
 from watcher import Watcher
@@ -24,6 +25,7 @@ BLUE_URL = "http://127.0.0.1:5001"
 DB_URL = "http://127.0.0.1:5003"  # brain runs on the host, so it reaches shop-db via its mapped port
 GREEN_PORT = 5002
 WATCH_POLL_INTERVAL_SECONDS = 2
+EVIDENCE_WAIT_SECONDS = 6  # >= 2x the shop-app error loop's 3s interval, so evidence has landed
 IMAGE_TAG = "shop-app:v1-good"  # bad_update/rollback scenario will use v2-buggy later
 AUTO_RESET_SECONDS = 300  # §2a #9 — if nobody approves within 5 min, apply the fix anyway
 AUTO_RESET_CHECK_INTERVAL_SECONDS = 5
@@ -54,6 +56,16 @@ def _new_incident(snapshot: dict) -> dict:
 
 
 def _diagnose_and_test(incident: dict, snapshot: dict) -> None:
+    # detection fires on the very first abnormal poll, but ambient error-log
+    # evidence (e.g. a bad deploy's error loop) needs a few seconds to appear —
+    # without this wait, diagnosis races ahead of the logs and misreads a
+    # genuinely-logged bad_update as slow_db purely from the latency shape.
+    time.sleep(EVIDENCE_WAIT_SECONDS)
+    try:
+        snapshot = _watcher.poll()
+    except requests.RequestException:
+        pass  # fall back to the detection-time snapshot
+
     result = diagnose(snapshot)
     guess = result["guess"]
     fix = FIXES.get(guess)
@@ -240,6 +252,13 @@ def break_scenario(scenario: str):
     with _lock:
         if _incident is not None and _incident["status"] not in ("resolved", "failed"):
             return jsonify({"error": "an incident is already in flight"}), 409
+
+    if scenario == "bad_update":
+        # Not a POST to the running container — this "break" IS deploying a
+        # new, buggy version in place of Blue, per §4.
+        run_container("shop-app-blue", "shop-app:v2-buggy", 5001)
+        return jsonify({"status": "break triggered", "scenario": scenario})
+
     try:
         requests.post(f"{BLUE_URL}/break/{scenario.replace('_', '-')}", timeout=5)
     except requests.RequestException as exc:

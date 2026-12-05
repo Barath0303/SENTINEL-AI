@@ -3,5 +3,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY app.py .
+ARG BUGGY=0
+ENV BUGGY=$BUGGY
 EXPOSE 5000
 CMD ["python", "app.py"]

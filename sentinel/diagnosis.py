@@ -19,6 +19,12 @@ SYSTEM_PROMPT = (
     "You will be given metrics, logs, and which metrics look abnormal. "
     f"You must pick exactly one scenario key from this fixed list: {list(FIXES.keys())}. "
     "You never write or suggest new code — only pick one of these keys. "
+    "IMPORTANT: a slow dependency (slow_db) and a bad code deploy (bad_update) can produce "
+    "the identical metric signature — elevated latency with normal CPU/memory. Metrics alone "
+    "cannot tell them apart. The recent_logs field is the decisive evidence: if any log line "
+    "reports an application-level error (a failed request, a broken query, a regression in "
+    "the running code), that is bad_update, not slow_db, even if latency looks the same. Only "
+    "pick slow_db when there is no such application error evidence in the logs. "
     'Respond with ONLY a JSON object: {"guess": "<one of the keys above>", '
     '"evidence": "<one sentence citing the actual metric/log evidence>", '
     '"confidence": <integer 0-100>}'
