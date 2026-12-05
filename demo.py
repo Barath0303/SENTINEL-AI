@@ -51,6 +51,12 @@ RESULTS_PATH = os.path.join(ROOT, "results", "scorecard.md")
 def _reset_environment() -> None:
     """Recreate Blue clean, point the router back at it, and clear any
     leftover slow-DB flag, so every run starts from the same healthy state."""
+    # bad_update's rollback (brain.py's break_scenario) replaces Blue via the
+    # Docker SDK directly (docker_control.run_container), not through compose -
+    # that container carries no compose labels, so `compose up --force-recreate`
+    # refuses to touch it ("name already in use") on the next run. Force-remove
+    # by name first so compose can always recreate cleanly either way.
+    subprocess.run(["docker", "rm", "-f", "shop-app-blue"], cwd=ROOT, capture_output=True)
     subprocess.run(
         ["docker", "compose", "up", "-d", "--force-recreate", "shop-app-blue"],
         cwd=ROOT, check=True, capture_output=True,
