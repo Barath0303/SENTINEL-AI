@@ -8,6 +8,7 @@ interface Props {
   onBack: () => void;
   onOpenLayer: (i: number) => void;
   onCreateShadow: () => void;
+  onWatchLive: () => void;
 }
 
 const LANG_COLORS = ['#2563eb', '#16a34a', '#d97706', '#7c3aed', '#64748b'];
@@ -18,7 +19,7 @@ const STATUS = {
 };
 
 /** Screen 4 — the whole report on one page. Ends by asking to create the Shadow Box. */
-export default function FullReport({ analysis, onBack, onOpenLayer, onCreateShadow }: Props) {
+export default function FullReport({ analysis, onBack, onOpenLayer, onCreateShadow, onWatchLive }: Props) {
   const a = analysis;
   const score = useCountUp(a.score);
   const need = a.layers.filter((l) => l.status !== 'ok').length;
@@ -100,6 +101,7 @@ export default function FullReport({ analysis, onBack, onOpenLayer, onCreateShad
           </div>
           <div style={{ display: 'flex', gap: 10 }}>
             <button className="btn btn-ghost" onClick={onBack}>Not now</button>
+            <button className="btn btn-ghost" onClick={onWatchLive}>Watch it live</button>
             <motion.button className="btn btn-shadow" style={{ height: 50, padding: '0 22px' }} whileHover={{ y: -2 }} whileTap={{ scale: 0.97 }} onClick={onCreateShadow}>
               <Copy size={18} color="#fff" /> Create Shadow Box
             </motion.button>

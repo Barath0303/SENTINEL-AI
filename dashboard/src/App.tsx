@@ -9,6 +9,7 @@ import { Back, Compare as CompareIcon } from './components/Icons';
 import Landing from './components/Landing';
 import { TestState } from './components/RecCard';
 import FullReport from './components/FullReport';
+import LiveIncident from './components/LiveIncident';
 import Report from './components/Report';
 import ReviewSheet, { Change } from './components/ReviewSheet';
 import TopBar, { Tone } from './components/TopBar';
@@ -17,7 +18,7 @@ import * as mock from './mock';
 import { screenVariants, spring } from './motion';
 import { Analysis, Rec } from './types';
 
-type Screen = 'landing' | 'analysing' | 'report' | 'fullreport' | 'creating' | 'workspace' | 'compare';
+type Screen = 'landing' | 'analysing' | 'report' | 'fullreport' | 'creating' | 'workspace' | 'compare' | 'live';
 const STEP_MS = 650; // how fast a fix's steps tick on the card while the backend tests it (visual only)
 const SHEET_STATUSES: IncidentStatus[] = ['applying', 'verifying', 'resolved', 'failed'];
 
@@ -181,6 +182,7 @@ export default function App() {
       case 'report': { const n = analysis?.layers.filter((l) => l.status !== 'ok').length ?? 0; return { text: `${n} layer${n === 1 ? '' : 's'} need attention`, tone: n ? 'bad' : 'good' }; }
       case 'fullreport': return { text: `Health score ${analysis?.score ?? ''}`, tone: 'accent' };
       case 'creating': return { text: 'Creating Shadow Box', tone: 'shadow' };
+      case 'live': return { text: 'Live', tone: 'shadow' };
       default: return testingLayer !== null ? { text: 'Testing in Shadow Box', tone: 'shadow' } : { text: `${fixedLayers.size} fix${fixedLayers.size === 1 ? '' : 'es'} passed`, tone: fixedLayers.size ? 'good' : 'neutral' };
     }
   })();
@@ -218,8 +220,9 @@ export default function App() {
               {screen === 'analysing' && <Analysing request={request} onDone={onAnalysed} />}
               {analysis && screen === 'report' && <Report analysis={analysis} index={layer} onIndex={setLayer} onFullReport={() => setScreen('fullreport')} />}
               {analysis && screen === 'fullreport' && (
-                <FullReport analysis={analysis} onBack={() => setScreen('report')} onOpenLayer={(i) => { setLayer(i); setScreen('report'); }} onCreateShadow={createShadow} />
+                <FullReport analysis={analysis} onBack={() => setScreen('report')} onOpenLayer={(i) => { setLayer(i); setScreen('report'); }} onCreateShadow={createShadow} onWatchLive={() => setScreen('live')} />
               )}
+              {screen === 'live' && <LiveIncident onBack={() => setScreen(analysis ? 'fullreport' : 'landing')} />}
               {analysis && screen === 'creating' && <Creating analysis={analysis} onDone={goWorkspace} />}
               {analysis && screen === 'workspace' && (
                 <Workspace analysis={analysis} index={layer} onIndex={setLayer} recState={recState} flowStep={flowStep} onOption={setOption}
