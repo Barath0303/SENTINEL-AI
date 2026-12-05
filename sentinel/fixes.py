@@ -13,8 +13,8 @@ FIXES = {
         "label": "add a second container to the pool",  # §2a #8
     },
     "slow_db": {
-        "action": "restart_green",
-        "label": "restart (DB layer not yet built)",
+        "action": "restart_db",
+        "label": "restart the database dependency",  # a real fix, not a shop-app swap — see sandbox.py
     },
     "bad_update": {
         "action": "rollback_v1",

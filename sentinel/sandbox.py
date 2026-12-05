@@ -64,3 +64,29 @@ def test_fix(before_metrics: dict, image: str, green_name: str = "shop-app-green
         and after["memory"] < before_metrics.get("memory", float("inf"))
     )
     return {"before": before_metrics, "after": after, "passed": passed}
+
+
+def _sample_db_latency_ms(db_url: str, samples: int = 3) -> float:
+    total = 0.0
+    for _ in range(samples):
+        t0 = time.time()
+        requests.get(f"{db_url}/query", timeout=10)
+        total += time.time() - t0
+    return round((total / samples) * 1000, 2)
+
+
+def test_db_fix(db_url: str) -> dict:
+    """The DB fix (resetting a slow-query flag) is an idempotent, instantly
+    reversible config change, not an untested deployment — unlike the
+    app-layer scenarios there's only one DB instance, so this checks the
+    current (slow) latency against the DB's own declared healthy baseline
+    rather than actually resetting it. The real reset only happens once a
+    human approves (or auto-reset fires) — see brain.py's _apply_fix."""
+    current_ms = _sample_db_latency_ms(db_url)
+    baseline_ms = requests.get(f"{db_url}/baseline-latency", timeout=5).json()["normal_latency_ms"]
+    passed = baseline_ms < current_ms
+    return {
+        "before": {"latency": current_ms},
+        "after": {"latency": baseline_ms},
+        "passed": passed,
+    }

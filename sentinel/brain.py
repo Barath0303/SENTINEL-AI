@@ -16,16 +16,18 @@ import config
 import history
 from diagnosis import diagnose
 from fixes import FIXES
-from sandbox import test_fix
+from sandbox import test_db_fix, test_fix
 from watcher import Watcher
 
 ROUTER_URL = "http://127.0.0.1:8080"  # "localhost" measured ~2s slower per call through the router — see sandbox.py note
 BLUE_URL = "http://127.0.0.1:5001"
+DB_URL = "http://127.0.0.1:5003"  # brain runs on the host, so it reaches shop-db via its mapped port
 GREEN_PORT = 5002
 WATCH_POLL_INTERVAL_SECONDS = 2
 IMAGE_TAG = "shop-app:v1-good"  # bad_update/rollback scenario will use v2-buggy later
 AUTO_RESET_SECONDS = 300  # §2a #9 — if nobody approves within 5 min, apply the fix anyway
 AUTO_RESET_CHECK_INTERVAL_SECONDS = 5
+DEPENDENCY_NOTES = {"slow_db": "App depends on DB"}  # §2a #4
 
 app = Flask(__name__)
 CORS(app)
@@ -63,11 +65,15 @@ def _diagnose_and_test(incident: dict, snapshot: dict) -> None:
             "evidence": result["evidence"],
             "confidence": result["confidence"],
         }
+        incident["dependency_note"] = DEPENDENCY_NOTES.get(guess)
         incident["timeline"].append({"step": "diagnosed", "timestamp": time.time()})
 
     # §2 step 4: if diagnosis is inconclusive, fall back to a plain restart rather than guessing
     action = fix["action"] if fix else "restart_green"
-    sandbox_result = test_fix(incident["_before_metrics"], IMAGE_TAG, green_port=GREEN_PORT)
+    if action == "restart_db":
+        sandbox_result = test_db_fix(DB_URL)
+    else:
+        sandbox_result = test_fix(incident["_before_metrics"], IMAGE_TAG, green_port=GREEN_PORT)
 
     with _lock:
         incident["sandbox_result"] = sandbox_result
@@ -106,20 +112,21 @@ def _watch_loop() -> None:
 
 def _apply_fix(incident: dict) -> None:
     action = incident.get("_action", "restart_green")
-    green_url = f"http://127.0.0.1:{GREEN_PORT}"
 
-    if action == "scale_green":
-        new_urls = [BLUE_URL, green_url]
-    else:  # restart_green, rollback_v1
-        new_urls = [green_url]
-
-    requests.post(f"{ROUTER_URL}/_router/config", json={"active_urls": new_urls}, timeout=5)
-
-    with _lock:
-        incident["status"] = "verifying"
-        incident["timeline"].append({"step": "swapped", "timestamp": time.time()})
-
-    healthy = _post_swap_health_check(new_urls)
+    if action == "restart_db":
+        requests.post(f"{DB_URL}/reset", timeout=5)
+        with _lock:
+            incident["status"] = "verifying"
+            incident["timeline"].append({"step": "db reset", "timestamp": time.time()})
+        healthy = _post_reset_db_check(DB_URL)
+    else:
+        green_url = f"http://127.0.0.1:{GREEN_PORT}"
+        new_urls = [BLUE_URL, green_url] if action == "scale_green" else [green_url]
+        requests.post(f"{ROUTER_URL}/_router/config", json={"active_urls": new_urls}, timeout=5)
+        with _lock:
+            incident["status"] = "verifying"
+            incident["timeline"].append({"step": "swapped", "timestamp": time.time()})
+        healthy = _post_swap_health_check(new_urls)
 
     with _lock:
         if healthy:
@@ -150,6 +157,22 @@ def _post_swap_health_check(urls: list[str], duration: int = 60, interval: int =
                     return False
             except requests.RequestException:
                 return False
+        time.sleep(interval)
+    return True
+
+
+def _post_reset_db_check(db_url: str, duration: int = 15, interval: int = 3) -> bool:
+    """Shorter than the 60s container health check — a config reset is
+    instant, not a container boot, so there's nothing to "warm up"."""
+    deadline = time.time() + duration
+    while time.time() < deadline:
+        try:
+            t0 = time.time()
+            requests.get(f"{db_url}/query", timeout=5)
+            if (time.time() - t0) * 1000 > 500:  # still slow
+                return False
+        except requests.RequestException:
+            return False
         time.sleep(interval)
     return True
 

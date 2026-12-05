@@ -1,4 +1,14 @@
 services:
+  shop-db:
+    build: ./shop-db
+    image: shop-db:latest
+    container_name: shop-db
+    ports:
+      - "5003:5000"
+    mem_limit: 100m
+    cpus: 0.3
+    restart: "no"
+
   shop-app-blue:
     build: ./shop-app
     image: shop-app:v1-good
