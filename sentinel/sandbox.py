@@ -45,7 +45,7 @@ def _average(samples: list[dict], key: str):
 
 def test_fix(before_metrics: dict, image: str, green_name: str = "shop-app-green", green_port: int = 5002) -> dict:
     run_container(green_name, image, green_port)
-    green_url = f"http://localhost:{green_port}"
+    green_url = f"http://127.0.0.1:{green_port}"  # "localhost" measured ~2s slower per call through the router
 
     if not wait_for_health(green_url):
         return {"before": before_metrics, "after": None, "passed": False, "reason": "green never became healthy"}

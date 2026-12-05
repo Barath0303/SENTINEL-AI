@@ -1,0 +1,208 @@
+"""The Sentinel brain: runs the core loop (§2) and exposes the API the
+dashboard depends on. Plain Python process, not in Docker — §8 point 5.
+
+Adds POST /break/<scenario> beyond the original contract in the two track
+files — the dashboard's Break button needs something concrete to call.
+"""
+import itertools
+import threading
+import time
+
+import requests
+from flask import Flask, jsonify, request
+from flask_cors import CORS
+
+import config
+import history
+from diagnosis import diagnose
+from fixes import FIXES
+from sandbox import test_fix
+from watcher import Watcher
+
+ROUTER_URL = "http://127.0.0.1:8080"  # "localhost" measured ~2s slower per call through the router — see sandbox.py note
+BLUE_URL = "http://127.0.0.1:5001"
+GREEN_PORT = 5002
+WATCH_POLL_INTERVAL_SECONDS = 2
+IMAGE_TAG = "shop-app:v1-good"  # bad_update/rollback scenario will use v2-buggy later
+
+app = Flask(__name__)
+CORS(app)
+
+_lock = threading.Lock()
+_incident = None  # None, or the dict matching the /incident contract
+_last_snapshot = None
+_incident_ids = itertools.count(1)
+_watcher = Watcher(ROUTER_URL)
+
+
+def _new_incident(snapshot: dict) -> dict:
+    return {
+        "id": next(_incident_ids),
+        "scenario": None,
+        "diagnosis": None,
+        "sandbox_result": None,
+        "dependency_note": None,
+        "timeline": [{"step": "detected", "timestamp": time.time()}],
+        "status": "diagnosing",
+        "_before_metrics": snapshot["metrics"],
+        "_started_at": time.time(),
+    }
+
+
+def _diagnose_and_test(incident: dict, snapshot: dict) -> None:
+    result = diagnose(snapshot)
+    guess = result["guess"]
+    fix = FIXES.get(guess)
+
+    with _lock:
+        incident["scenario"] = guess
+        incident["diagnosis"] = {
+            "guess": guess,
+            "evidence": result["evidence"],
+            "confidence": result["confidence"],
+        }
+        incident["timeline"].append({"step": "diagnosed", "timestamp": time.time()})
+
+    # §2 step 4: if diagnosis is inconclusive, fall back to a plain restart rather than guessing
+    action = fix["action"] if fix else "restart_green"
+    sandbox_result = test_fix(incident["_before_metrics"], IMAGE_TAG, green_port=GREEN_PORT)
+
+    with _lock:
+        incident["sandbox_result"] = sandbox_result
+        incident["timeline"].append({"step": "tested", "timestamp": time.time()})
+        incident["_action"] = action
+        incident["status"] = "awaiting_approval" if sandbox_result["passed"] else "failed"
+
+
+def _watch_loop() -> None:
+    global _incident, _last_snapshot
+    while True:
+        try:
+            snapshot = _watcher.poll()
+        except requests.RequestException:
+            time.sleep(WATCH_POLL_INTERVAL_SECONDS)
+            continue
+
+        with _lock:
+            _last_snapshot = snapshot
+            should_start = snapshot["abnormal"] and (_incident is None or _incident["status"] in ("resolved", "failed"))
+            if should_start:
+                _incident = _new_incident(snapshot)
+                incident_ref = _incident
+            else:
+                incident_ref = None
+
+        if incident_ref is not None:
+            threading.Thread(target=_diagnose_and_test, args=(incident_ref, snapshot), daemon=True).start()
+
+        time.sleep(WATCH_POLL_INTERVAL_SECONDS)
+
+
+def _apply_fix(incident: dict) -> None:
+    action = incident.get("_action", "restart_green")
+    green_url = f"http://127.0.0.1:{GREEN_PORT}"
+
+    if action == "scale_green":
+        new_urls = [BLUE_URL, green_url]
+    else:  # restart_green, rollback_v1
+        new_urls = [green_url]
+
+    requests.post(f"{ROUTER_URL}/_router/config", json={"active_urls": new_urls}, timeout=5)
+
+    with _lock:
+        incident["status"] = "verifying"
+        incident["timeline"].append({"step": "swapped", "timestamp": time.time()})
+
+    healthy = _post_swap_health_check(new_urls)
+
+    with _lock:
+        if healthy:
+            incident["status"] = "resolved"
+            incident["timeline"].append({"step": "verified", "timestamp": time.time()})
+        else:
+            incident["status"] = "failed"
+            incident["timeline"].append({"step": "recovery failed", "timestamp": time.time()})
+
+        _watcher.reset_baselines()  # re-warm against the post-fix healthy state, not the old one
+        resolved_at = time.time()
+        history.record(
+            incident_id=incident["id"],
+            scenario=incident["scenario"] or "unknown",
+            cause=incident["diagnosis"]["evidence"] if incident["diagnosis"] else "diagnosis inconclusive",
+            fix=FIXES.get(incident["scenario"], {}).get("label", "basic restart"),
+            time_to_resolve=resolved_at - incident["_started_at"],
+            resolved_at=resolved_at,
+        )
+
+
+def _post_swap_health_check(urls: list[str], duration: int = 60, interval: int = 3) -> bool:
+    deadline = time.time() + duration
+    while time.time() < deadline:
+        for url in urls:
+            try:
+                if requests.get(f"{url}/health", timeout=3).status_code != 200:
+                    return False
+            except requests.RequestException:
+                return False
+        time.sleep(interval)
+    return True
+
+
+@app.route("/status")
+def status():
+    with _lock:
+        snapshot = _last_snapshot
+        incident_active = _incident is not None and _incident["status"] not in ("resolved", "failed")
+    return jsonify(
+        {
+            "health": "incident" if incident_active else "ok",
+            "metrics": snapshot["metrics"] if snapshot else {},
+            "timestamp": time.time(),
+        }
+    )
+
+
+@app.route("/incident")
+def get_incident():
+    with _lock:
+        if _incident is None:
+            return jsonify(None)
+        return jsonify({k: v for k, v in _incident.items() if not k.startswith("_")})
+
+
+@app.route("/approve", methods=["POST"])
+def approve():
+    pin = (request.get_json(force=True) or {}).get("pin", "")
+    if pin != config.PIN:
+        return jsonify({"error": "invalid pin"}), 403
+
+    with _lock:
+        if _incident is None or _incident["status"] != "awaiting_approval":
+            return jsonify({"error": "no incident awaiting approval"}), 409
+        _incident["status"] = "applying"
+        incident_ref = _incident
+
+    threading.Thread(target=_apply_fix, args=(incident_ref,), daemon=True).start()
+    return jsonify({k: v for k, v in incident_ref.items() if not k.startswith("_")})
+
+
+@app.route("/break/<scenario>", methods=["POST"])
+def break_scenario(scenario: str):
+    with _lock:
+        if _incident is not None and _incident["status"] not in ("resolved", "failed"):
+            return jsonify({"error": "an incident is already in flight"}), 409
+    try:
+        requests.post(f"{BLUE_URL}/break/{scenario.replace('_', '-')}", timeout=5)
+    except requests.RequestException as exc:
+        return jsonify({"error": str(exc)}), 502
+    return jsonify({"status": "break triggered", "scenario": scenario})
+
+
+@app.route("/history")
+def get_history():
+    return jsonify(history.all_records())
+
+
+if __name__ == "__main__":
+    threading.Thread(target=_watch_loop, daemon=True).start()
+    app.run(host="0.0.0.0", port=9000)

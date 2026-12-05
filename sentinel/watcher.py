@@ -13,16 +13,35 @@ THRESHOLDS = {
     "cpu": 3.0,
     "errors": 3.0,
 }
-BASELINE_WINDOW = 30
+BASELINE_WINDOW = 10  # ~20s of warm-up at the 2s poll interval
 MIN_SAMPLES_BEFORE_DETECTING = 5
 
 
 class MetricBaseline:
+    """Averages healthy samples, then FREEZES once the window fills.
+
+    A baseline that keeps sliding would absorb a slow, gradual leak almost
+    as fast as it climbs (the 2x threshold would then never trip) — tested
+    live and confirmed this happens. Freezing after the initial warm-up
+    window makes it a fixed "healthy" reference instead, and reset() gives
+    the brain a way to re-warm it after an incident resolves.
+    """
+
     def __init__(self, window: int = BASELINE_WINDOW):
+        self.window = window
         self._samples = deque(maxlen=window)
+        self.frozen = False
 
     def update(self, value: float) -> None:
+        if self.frozen:
+            return
         self._samples.append(value)
+        if len(self._samples) >= self.window:
+            self.frozen = True
+
+    def reset(self) -> None:
+        self._samples.clear()
+        self.frozen = False
 
     @property
     def mean(self):
@@ -39,6 +58,10 @@ class Watcher:
     def __init__(self, target_url: str):
         self.target_url = target_url.rstrip("/")
         self.baselines = {name: MetricBaseline() for name in THRESHOLDS}
+
+    def reset_baselines(self) -> None:
+        for baseline in self.baselines.values():
+            baseline.reset()
 
     def poll(self) -> dict:
         metrics = requests.get(f"{self.target_url}/metrics", timeout=5).json()
@@ -67,7 +90,7 @@ class Watcher:
 if __name__ == "__main__":
     import time
 
-    w = Watcher("http://localhost:8080")
+    w = Watcher("http://127.0.0.1:8080")
     while True:
         snapshot = w.poll()
         print(snapshot["metrics"], "ABNORMAL" if snapshot["abnormal"] else "")

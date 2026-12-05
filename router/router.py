@@ -12,7 +12,7 @@ from flask import Flask, Response, jsonify, request
 app = Flask(__name__)
 
 _lock = threading.Lock()
-_active_urls = ["http://localhost:5001"]  # starts pointed at shop-app-blue
+_active_urls = ["http://127.0.0.1:5001"]  # starts pointed at shop-app-blue
 _round_robin = None
 
 
