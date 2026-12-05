@@ -1,0 +1,22 @@
+services:
+  shop-app-blue:
+    build: ./shop-app
+    image: shop-app:v1-good
+    container_name: shop-app-blue
+    ports:
+      - "5001:5000"
+    mem_limit: 150m
+    cpus: 0.5
+    restart: "no"  # Sentinel restarts this, not Docker — see final_sentinal.md §2a #10
+
+  shop-app-green:
+    build: ./shop-app
+    image: shop-app:v1-good
+    container_name: shop-app-green
+    ports:
+      - "5002:5000"
+    mem_limit: 150m
+    cpus: 0.5
+    restart: "no"
+    profiles:
+      - green  # only started by the brain when it spins up a Green sandbox
