@@ -24,6 +24,8 @@ BLUE_URL = "http://127.0.0.1:5001"
 GREEN_PORT = 5002
 WATCH_POLL_INTERVAL_SECONDS = 2
 IMAGE_TAG = "shop-app:v1-good"  # bad_update/rollback scenario will use v2-buggy later
+AUTO_RESET_SECONDS = 300  # §2a #9 — if nobody approves within 5 min, apply the fix anyway
+AUTO_RESET_CHECK_INTERVAL_SECONDS = 5
 
 app = Flask(__name__)
 CORS(app)
@@ -71,7 +73,11 @@ def _diagnose_and_test(incident: dict, snapshot: dict) -> None:
         incident["sandbox_result"] = sandbox_result
         incident["timeline"].append({"step": "tested", "timestamp": time.time()})
         incident["_action"] = action
-        incident["status"] = "awaiting_approval" if sandbox_result["passed"] else "failed"
+        if sandbox_result["passed"]:
+            incident["status"] = "awaiting_approval"
+            incident["_awaiting_since"] = time.time()
+        else:
+            incident["status"] = "failed"
 
 
 def _watch_loop() -> None:
@@ -170,6 +176,27 @@ def get_incident():
         return jsonify({k: v for k, v in _incident.items() if not k.startswith("_")})
 
 
+def _start_apply(incident: dict, auto: bool = False) -> None:
+    """Shared by a human Approve click and the auto-reset timeout."""
+    incident["status"] = "applying"
+    if auto:
+        incident["timeline"].append({"step": "auto-reset (no approval within 5 min)", "timestamp": time.time()})
+        incident["auto_reset"] = True
+    threading.Thread(target=_apply_fix, args=(incident,), daemon=True).start()
+
+
+def _auto_reset_loop() -> None:
+    while True:
+        time.sleep(AUTO_RESET_CHECK_INTERVAL_SECONDS)
+        with _lock:
+            if (
+                _incident is not None
+                and _incident["status"] == "awaiting_approval"
+                and time.time() - _incident.get("_awaiting_since", 0) > AUTO_RESET_SECONDS
+            ):
+                _start_apply(_incident, auto=True)
+
+
 @app.route("/approve", methods=["POST"])
 def approve():
     pin = (request.get_json(force=True) or {}).get("pin", "")
@@ -179,10 +206,9 @@ def approve():
     with _lock:
         if _incident is None or _incident["status"] != "awaiting_approval":
             return jsonify({"error": "no incident awaiting approval"}), 409
-        _incident["status"] = "applying"
+        _start_apply(_incident)
         incident_ref = _incident
 
-    threading.Thread(target=_apply_fix, args=(incident_ref,), daemon=True).start()
     return jsonify({k: v for k, v in incident_ref.items() if not k.startswith("_")})
 
 
@@ -205,4 +231,5 @@ def get_history():
 
 if __name__ == "__main__":
     threading.Thread(target=_watch_loop, daemon=True).start()
+    threading.Thread(target=_auto_reset_loop, daemon=True).start()
     app.run(host="0.0.0.0", port=9000)
