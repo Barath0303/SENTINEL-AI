@@ -14,6 +14,7 @@ from flask_cors import CORS
 
 import config
 import history
+import trust
 from diagnosis import diagnose
 from docker_control import run_container
 from fixes import FIXES
@@ -87,8 +88,16 @@ def _diagnose_and_test(incident: dict, snapshot: dict) -> None:
     else:
         sandbox_result = test_fix(incident["_before_metrics"], IMAGE_TAG, green_port=GREEN_PORT)
 
+    # §5 #2 — calculated, not AI-invented: an independent sanity check on top
+    # of the model's own confidence, used to gate auto-apply below.
+    seen_before = any(r["scenario"] == guess for r in history.all_records())
+    trust_score = trust.compute(
+        guess, snapshot["metrics"], snapshot["abnormal_metrics"], sandbox_result["passed"], seen_before
+    )
+
     with _lock:
         incident["sandbox_result"] = sandbox_result
+        incident["trust_score"] = trust_score
         incident["timeline"].append({"step": "tested", "timestamp": time.time()})
         incident["_action"] = action
         if sandbox_result["passed"]:
@@ -151,7 +160,6 @@ def _apply_fix(incident: dict) -> None:
         _watcher.reset_baselines()  # re-warm against the post-fix healthy state, not the old one
         resolved_at = time.time()
         history.record(
-            incident_id=incident["id"],
             scenario=incident["scenario"] or "unknown",
             cause=incident["diagnosis"]["evidence"] if incident["diagnosis"] else "diagnosis inconclusive",
             fix=FIXES.get(incident["scenario"], {}).get("label", "basic restart"),
@@ -228,6 +236,7 @@ def _auto_reset_loop() -> None:
                 _incident is not None
                 and _incident["status"] == "awaiting_approval"
                 and time.time() - _incident.get("_awaiting_since", 0) > AUTO_RESET_SECONDS
+                and _incident.get("trust_score", 0) >= trust.TRUST_THRESHOLD
             ):
                 _start_apply(_incident, auto=True)
 

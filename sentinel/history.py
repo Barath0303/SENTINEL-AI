@@ -21,11 +21,15 @@ def _connect():
     return conn
 
 
-def record(incident_id: int, scenario: str, cause: str, fix: str, time_to_resolve: float, resolved_at: float) -> None:
+def record(scenario: str, cause: str, fix: str, time_to_resolve: float, resolved_at: float) -> None:
+    # id is the SQLite row's own autoincrement key, not the in-memory incident
+    # id — that counter resets to 1 on every brain.py restart (watchdog makes
+    # this routine) and previously collided with old rows, silently dropping
+    # the insert inside the daemon thread with no visible error.
     with _connect() as conn:
         conn.execute(
-            "INSERT INTO incidents (id, scenario, cause, fix, time_to_resolve, resolved_at) VALUES (?, ?, ?, ?, ?, ?)",
-            (incident_id, scenario, cause, fix, time_to_resolve, resolved_at),
+            "INSERT INTO incidents (scenario, cause, fix, time_to_resolve, resolved_at) VALUES (?, ?, ?, ?, ?)",
+            (scenario, cause, fix, time_to_resolve, resolved_at),
         )
 
 
