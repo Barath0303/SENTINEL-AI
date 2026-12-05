@@ -25,6 +25,13 @@ SYSTEM_PROMPT = (
     "reports an application-level error (a failed request, a broken query, a regression in "
     "the running code), that is bad_update, not slow_db, even if latency looks the same. Only "
     "pick slow_db when there is no such application error evidence in the logs. "
+    "IMPORTANT: a traffic flood (traffic_flood) and a slow dependency (slow_db) also look alike "
+    "at first glance — elevated latency, normal CPU/memory, no errors — but metrics.in_flight is "
+    "the decisive signal between them: in_flight counts requests the app is currently handling "
+    "at once. A high in_flight count (several times a normal baseline near 0-1) means the latency "
+    "is caused by too many simultaneous requests queuing up — that is traffic_flood. A latency "
+    "spike with in_flight still low/normal means the delay is inside one request (waiting on a "
+    "downstream call) — that is slow_db. "
     'Respond with ONLY a JSON object: {"guess": "<one of the keys above>", '
     '"evidence": "<one sentence citing the actual metric/log evidence>", '
     '"confidence": <integer 0-100>}'

@@ -53,7 +53,10 @@ LEAK_INTERVAL_SECONDS = 6  # tuned per final_sentinal.md §2a #11: hits a 150MB 
 _concurrency_lock = threading.Lock()
 _active_requests = 0
 LOAD_LATENCY_PENALTY_MS = 8  # added per in-flight request, simulates finite per-instance capacity
-SIMULATED_WORK_SECONDS = 0.05  # fake "processing time" for a /load hit
+SIMULATED_WORK_SECONDS = 0.4  # fake "processing time" for a /load hit - also keeps each flood worker's
+# connection open longer per request, which matters on Windows: Flask's dev server doesn't support
+# keep-alive, so a fast request cycle opens new ephemeral ports faster than Windows recycles them
+# out of TIME_WAIT. Slower per-request time = same concurrent in-flight load, far fewer new connections/sec.
 
 BUGGY = os.environ.get("BUGGY", "0") == "1"  # baked into the shop-app:v2-buggy tag — see Dockerfile, §4
 REGRESSION_LATENCY_MS = 300  # the "intentional regression" the brief's rollback example calls for
@@ -146,6 +149,7 @@ def metrics():
             "memory": round(mem_mb, 2),
             "cpu": process.cpu_percent(interval=0.1),
             "errors": error_count,
+            "in_flight": in_flight,
             "timestamp": time.time(),
         }
     )

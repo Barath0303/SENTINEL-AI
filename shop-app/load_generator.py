@@ -12,11 +12,16 @@ import requests
 
 
 def _worker(target_url: str, stop_at: float):
-    while time.time() < stop_at:
-        try:
-            requests.get(f"{target_url}/load", timeout=5)
-        except requests.RequestException:
-            pass
+    # one Session per worker, reused across the whole loop - a fresh
+    # requests.get() each iteration opens a new connection every time, and
+    # at real sustained concurrency that exhausts Windows' ephemeral port
+    # pool (WinError 10048) well before the flood duration is up.
+    with requests.Session() as session:
+        while time.time() < stop_at:
+            try:
+                session.get(f"{target_url}/load", timeout=5)
+            except requests.RequestException:
+                pass
 
 
 def run_flood(target_url: str, concurrency: int, duration_seconds: float):

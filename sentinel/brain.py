@@ -57,6 +57,22 @@ def _new_incident(snapshot: dict) -> dict:
 
 
 def _diagnose_and_test(incident: dict, snapshot: dict) -> None:
+    # This whole body runs in a background thread with nothing above it to
+    # catch an exception - a bare network blip in diagnose()/test_fix() (seen
+    # live: a transient port exhaustion) would otherwise leave the incident
+    # stuck in "diagnosing" forever, which break_scenario() treats as still
+    # in flight, permanently blocking every future incident until brain.py
+    # is restarted by hand. Any failure here must resolve to "failed", never
+    # silence.
+    try:
+        _run_diagnosis_and_sandbox_test(incident, snapshot)
+    except Exception as exc:  # noqa: BLE001 - must never leave the incident hanging
+        with _lock:
+            incident["timeline"].append({"step": f"diagnosis/test error: {exc}", "timestamp": time.time()})
+            incident["status"] = "failed"
+
+
+def _run_diagnosis_and_sandbox_test(incident: dict, snapshot: dict) -> None:
     # detection fires on the very first abnormal poll, but ambient error-log
     # evidence (e.g. a bad deploy's error loop) needs a few seconds to appear —
     # without this wait, diagnosis races ahead of the logs and misreads a
@@ -132,6 +148,18 @@ def _watch_loop() -> None:
 
 
 def _apply_fix(incident: dict) -> None:
+    # Same reasoning as _diagnose_and_test's wrapper: this also runs in an
+    # unguarded background thread, and a network blip here would otherwise
+    # strand the incident at "applying"/"verifying" forever.
+    try:
+        _run_apply_fix(incident)
+    except Exception as exc:  # noqa: BLE001 - must never leave the incident hanging
+        with _lock:
+            incident["timeline"].append({"step": f"apply error: {exc}", "timestamp": time.time()})
+            incident["status"] = "failed"
+
+
+def _run_apply_fix(incident: dict) -> None:
     action = incident.get("_action", "restart_green")
 
     if action == "restart_db":

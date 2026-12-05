@@ -10,6 +10,7 @@ import requests
 from flask import Flask, Response, jsonify, request
 
 app = Flask(__name__)
+_upstream_session = requests.Session()  # reused across forwards, not opened fresh per request
 
 _lock = threading.Lock()
 _active_urls = ["http://127.0.0.1:5001"]  # starts pointed at shop-app-blue
@@ -48,7 +49,7 @@ def proxy(path):
     with _lock:
         target = next(_round_robin)
     try:
-        upstream = requests.request(
+        upstream = _upstream_session.request(
             method=request.method,
             url=f"{target}/{path}",
             headers={k: v for k, v in request.headers if k.lower() != "host"},
@@ -62,4 +63,8 @@ def proxy(path):
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=8080)
+    # threaded=True is load-bearing, not cosmetic: without it the router's dev
+    # server handles one request at a time, serializing every concurrent
+    # flood worker through it - which both defeats the traffic-flood
+    # scenario's "real concurrency" and piles up waiting client connections.
+    app.run(host="0.0.0.0", port=8080, threaded=True)

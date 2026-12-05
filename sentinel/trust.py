@@ -5,14 +5,18 @@ TRUST_THRESHOLD and leaves the incident for a human to approve manually.
 
 TRUST_THRESHOLD = 60
 
-# ponytail: metrics-only pattern check — slow_db and traffic_flood produce an
-# identical metrics shape in this sim (latency up, errors/cpu/memory flat),
-# so this only catches a guess that actively contradicts the metrics (e.g.
-# bad_update with zero errors), not a full discriminator between all four.
+IN_FLIGHT_FLOOD_THRESHOLD = 3  # baseline in_flight sits near 0-1; a real flood runs far above this
+
 _EXPECTED_PATTERN = {
     "memory_leak": lambda metrics, abnormal: "memory" in abnormal,
-    "traffic_flood": lambda metrics, abnormal: "latency" in abnormal and metrics.get("errors", 0) == 0,
-    "slow_db": lambda metrics, abnormal: "latency" in abnormal and metrics.get("errors", 0) == 0,
+    "traffic_flood": lambda metrics, abnormal: (
+        "latency" in abnormal and metrics.get("errors", 0) == 0
+        and metrics.get("in_flight", 0) >= IN_FLIGHT_FLOOD_THRESHOLD
+    ),
+    "slow_db": lambda metrics, abnormal: (
+        "latency" in abnormal and metrics.get("errors", 0) == 0
+        and metrics.get("in_flight", 0) < IN_FLIGHT_FLOOD_THRESHOLD
+    ),
     "bad_update": lambda metrics, abnormal: metrics.get("errors", 0) > 0,
 }
 
@@ -33,7 +37,9 @@ def compute(guess, metrics: dict, abnormal_metrics: list, sandbox_passed: bool, 
 def demo():
     assert compute("memory_leak", {"errors": 0}, [{"metric": "memory"}], True, True) == 100
     assert compute("bad_update", {"errors": 0}, [{"metric": "latency"}], True, False) == 40
-    assert compute("slow_db", {"errors": 0}, [{"metric": "latency"}], False, False) == 40
+    assert compute("slow_db", {"errors": 0, "in_flight": 1}, [{"metric": "latency"}], False, False) == 40
+    assert compute("traffic_flood", {"errors": 0, "in_flight": 12}, [{"metric": "latency"}], False, False) == 40
+    assert compute("traffic_flood", {"errors": 0, "in_flight": 1}, [{"metric": "latency"}], False, False) == 0
     assert compute("bad_update", {"errors": 2}, [{"metric": "latency"}], True, True) == 100
     assert compute(None, {}, [], False, False) == 0
     print("trust.py self-check passed")
