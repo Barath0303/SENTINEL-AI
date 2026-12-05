@@ -9,6 +9,7 @@ interface Props {
   onOpenLayer: (i: number) => void;
   onCreateShadow: () => void;
   onWatchLive: () => void;
+  onLayerIssue: (i: number) => void;
 }
 
 const LANG_COLORS = ['#2563eb', '#16a34a', '#d97706', '#7c3aed', '#64748b'];
@@ -18,8 +19,8 @@ const STATUS = {
   bad: { text: 'Needs a fix', bg: 'var(--bad-soft)', fg: 'var(--bad)' },
 };
 
-/** Screen 4 — the whole report on one page. Ends by asking to create the Shadow Box. */
-export default function FullReport({ analysis, onBack, onOpenLayer, onCreateShadow, onWatchLive }: Props) {
+/** Screen 4 — the whole report on one page. Ends with a Watch it live button. */
+export default function FullReport({ analysis, onBack, onOpenLayer, onCreateShadow, onWatchLive, onLayerIssue }: Props) {
   const a = analysis;
   const score = useCountUp(a.score);
   const need = a.layers.filter((l) => l.status !== 'ok').length;
@@ -70,7 +71,7 @@ export default function FullReport({ analysis, onBack, onOpenLayer, onCreateShad
             const st = STATUS[l.status];
             const fixes = a.recs.filter((r) => r.layer === i);
             return (
-              <motion.button key={l.kind} className="panel fr-layer" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring.gentle, delay: 0.15 + i * 0.05 }} onClick={() => onOpenLayer(i)}>
+              <motion.button key={l.kind} className="panel fr-layer" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring.gentle, delay: 0.15 + i * 0.05 }} onClick={() => (l.status === 'bad' ? onLayerIssue(i) : onOpenLayer(i))}>
                 <span className="lc-num">{i + 1}</span>
                 <div style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -84,12 +85,12 @@ export default function FullReport({ analysis, onBack, onOpenLayer, onCreateShad
                     </div>
                   )}
                 </div>
-                <span style={{ color: 'var(--text-3)', fontSize: 13, whiteSpace: 'nowrap' }}>{l.metric.label}: <span className="mono">{l.metric.original.toFixed(l.metric.decimals ?? 0)} {l.metric.unit}</span>*</span>
+                <span style={{ color: 'var(--text-3)', fontSize: 13, whiteSpace: 'nowrap' }}>{l.metric.label}: <span className="mono">{l.metric.original.toFixed(l.metric.decimals ?? 0)} {l.metric.unit}</span>{!l.metric.real && '*'}</span>
               </motion.button>
             );
           })}
         </div>
-        <p style={{ fontSize: 12, color: 'var(--text-3)', margin: '10px 0 0' }}>* Simulated until Sentinel runs the app. Code findings are read from the repo.</p>
+        <p style={{ fontSize: 12, color: 'var(--text-3)', margin: '10px 0 0' }}>* Simulated — no live measurement was reachable for this one. Unmarked numbers are measured live. Code findings are read from the repo.</p>
 
         <motion.section className="fr-ask" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring.gentle, delay: 0.4 }}>
           <span className="fr-ask-icon"><Copy size={24} color="var(--shadow)" /></span>

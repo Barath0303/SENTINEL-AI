@@ -45,6 +45,11 @@ async function get<T>(path: string): Promise<T> {
 
 export const getStatus = () => get<BrainStatus>('/status');
 export const getIncident = () => get<BrainIncident | null>('/incident');
+export const getDbLatency = () => get<{ db_latency_ms: number }>('/db-latency');
+
+export async function reset(): Promise<void> {
+  await fetch(BRAIN_URL + '/reset', { method: 'POST' });
+}
 
 export async function approve(pin: string): Promise<BrainIncident> {
   const res = await fetch(BRAIN_URL + '/approve', {

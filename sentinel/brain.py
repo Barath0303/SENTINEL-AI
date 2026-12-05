@@ -28,8 +28,6 @@ GREEN_PORT = 5002
 WATCH_POLL_INTERVAL_SECONDS = 2
 EVIDENCE_WAIT_SECONDS = 6  # >= 2x the shop-app error loop's 3s interval, so evidence has landed
 IMAGE_TAG = "shop-app:v1-good"  # bad_update/rollback scenario will use v2-buggy later
-AUTO_RESET_SECONDS = 300  # §2a #9 — if nobody approves within 5 min, apply the fix anyway
-AUTO_RESET_CHECK_INTERVAL_SECONDS = 5
 DEPENDENCY_NOTES = {"slow_db": "App depends on DB"}  # §2a #4
 
 app = Flask(__name__)
@@ -116,11 +114,14 @@ def _run_diagnosis_and_sandbox_test(incident: dict, snapshot: dict) -> None:
         incident["trust_score"] = trust_score
         incident["timeline"].append({"step": "tested", "timestamp": time.time()})
         incident["_action"] = action
-        if sandbox_result["passed"]:
+        if not sandbox_result["passed"]:
+            incident["status"] = "failed"
+        else:
+            # Always wait for a human to open Shadow Paging and approve, even
+            # at high trust — trust_score is shown to inform that call, not to
+            # skip it.
             incident["status"] = "awaiting_approval"
             incident["_awaiting_since"] = time.time()
-        else:
-            incident["status"] = "failed"
 
 
 def _watch_loop() -> None:
@@ -225,6 +226,19 @@ def _post_reset_db_check(db_url: str, duration: int = 15, interval: int = 3) -> 
     return True
 
 
+@app.route("/db-latency")
+def db_latency():
+    """Real (not simulated) DB round-trip time, for the dashboard's repo
+    analyzer — brain.py already talks to shop-db directly for restart_db,
+    so this just times that same call instead of guessing a number."""
+    try:
+        t0 = time.time()
+        requests.get(f"{DB_URL}/query", timeout=5)
+        return jsonify({"db_latency_ms": round((time.time() - t0) * 1000, 2)})
+    except requests.RequestException as exc:
+        return jsonify({"error": str(exc)}), 502
+
+
 @app.route("/status")
 def status():
     with _lock:
@@ -247,26 +261,9 @@ def get_incident():
         return jsonify({k: v for k, v in _incident.items() if not k.startswith("_")})
 
 
-def _start_apply(incident: dict, auto: bool = False) -> None:
-    """Shared by a human Approve click and the auto-reset timeout."""
+def _start_apply(incident: dict) -> None:
     incident["status"] = "applying"
-    if auto:
-        incident["timeline"].append({"step": "auto-reset (no approval within 5 min)", "timestamp": time.time()})
-        incident["auto_reset"] = True
     threading.Thread(target=_apply_fix, args=(incident,), daemon=True).start()
-
-
-def _auto_reset_loop() -> None:
-    while True:
-        time.sleep(AUTO_RESET_CHECK_INTERVAL_SECONDS)
-        with _lock:
-            if (
-                _incident is not None
-                and _incident["status"] == "awaiting_approval"
-                and time.time() - _incident.get("_awaiting_since", 0) > AUTO_RESET_SECONDS
-                and _incident.get("trust_score", 0) >= trust.TRUST_THRESHOLD
-            ):
-                _start_apply(_incident, auto=True)
 
 
 @app.route("/approve", methods=["POST"])
@@ -284,11 +281,31 @@ def approve():
     return jsonify({k: v for k, v in incident_ref.items() if not k.startswith("_")})
 
 
+def _ensure_blue_only() -> None:
+    """Every scenario breaks Blue, but a previous incident's fix (restart_green/
+    rollback_v1/scale_green) can leave routing on Green alone, or on both — so
+    the watcher (which only ever polls through the router) would never see the
+    new break. Forcing it back to Blue-only before each break makes every
+    /break start from the same watched state instead of needing a manual
+    router fix each time. Deliberately NOT resetting the baseline here: it's
+    already frozen from real healthy samples, and blue/green run the same
+    image, so it's still a valid "normal" to compare the break against -
+    resetting it right before inducing the break would instead let the
+    break's own abnormal readings get learned in as if they were healthy.
+    """
+    try:
+        requests.post(f"{ROUTER_URL}/_router/config", json={"active_urls": [BLUE_URL]}, timeout=5)
+    except requests.RequestException:
+        pass  # the break call right after this will surface the real error if the router's down
+
+
 @app.route("/break/<scenario>", methods=["POST"])
 def break_scenario(scenario: str):
     with _lock:
         if _incident is not None and _incident["status"] not in ("resolved", "failed"):
             return jsonify({"error": "an incident is already in flight"}), 409
+
+    _ensure_blue_only()
 
     if scenario == "bad_update":
         # Not a POST to the running container — this "break" IS deploying a
@@ -303,6 +320,20 @@ def break_scenario(scenario: str):
     return jsonify({"status": "break triggered", "scenario": scenario})
 
 
+@app.route("/reset", methods=["POST"])
+def reset():
+    """Clears a finished (resolved/failed) incident so the dashboard's live
+    screen shows a clean "healthy" slate again instead of last run's result —
+    for repeat demos. Refuses while one is genuinely in flight, so a real
+    result can never be erased mid-incident."""
+    global _incident
+    with _lock:
+        if _incident is not None and _incident["status"] not in ("resolved", "failed"):
+            return jsonify({"error": "an incident is already in flight"}), 409
+        _incident = None
+    return jsonify({"status": "reset"})
+
+
 @app.route("/history")
 def get_history():
     return jsonify(history.all_records())
@@ -310,5 +341,4 @@ def get_history():
 
 if __name__ == "__main__":
     threading.Thread(target=_watch_loop, daemon=True).start()
-    threading.Thread(target=_auto_reset_loop, daemon=True).start()
     app.run(host="0.0.0.0", port=9000)

@@ -14,7 +14,10 @@ function toPath(values: number[], max: number, min: number) {
 /** One small graph: Original vs Shadow Box for the selected layer. */
 export default function GraphCard({ layer, index, shadowFixed, single = false }: { layer: LayerInfo; index: number; shadowFixed: boolean; single?: boolean }) {
   const m = layer.metric;
-  const { original, shadow } = series(m, index + 1);
+  const realHistory = m.real && m.history && m.history.length > 0 ? m.history.map((p) => p.v) : null;
+  const { original, shadow } = realHistory
+    ? { original: realHistory.length >= 2 ? realHistory : [realHistory[0], realHistory[0]], shadow: [m.shadow, m.shadow] }
+    : series(m, index + 1);
   const all = [...original, ...shadow];
   const max = Math.max(...all) * 1.05;
   const min = Math.min(0, Math.min(...all));
@@ -40,7 +43,7 @@ export default function GraphCard({ layer, index, shadowFixed, single = false }:
       <div className="legend">
         <span><i style={{ background: 'var(--original)' }} />Original</span>
         {!single && <span><i style={{ background: 'var(--shadow)' }} />Shadow Box</span>}
-        <span>last 60 s · simulated</span>
+        <span>{realHistory ? 'live · measured just now' : 'last 60 s · simulated'}</span>
       </div>
     </div>
   );

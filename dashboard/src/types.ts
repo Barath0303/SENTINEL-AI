@@ -10,6 +10,8 @@ export interface SimMetric {
   shadow: number;
   unit: string;
   decimals?: number;
+  real?: boolean;                        // true once a live measurement replaced the simulated placeholder
+  history?: { t: number; v: number }[];  // real samples collected while this screen is open, newest last
 }
 
 export interface LayerInfo {

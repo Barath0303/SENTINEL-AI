@@ -2,6 +2,7 @@ import { AnimatePresence, motion, PresenceContext } from 'framer-motion';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as api from './api';
 import type { Incident, IncidentStatus } from './api';
+import * as live from './live';
 import Analysing, { AnalyseRequest } from './components/Analysing';
 import CompareView from './components/CompareView';
 import Creating from './components/Creating';
@@ -17,6 +18,7 @@ import Workspace from './components/Workspace';
 import * as mock from './mock';
 import { screenVariants, spring } from './motion';
 import { Analysis, Rec } from './types';
+import { useLiveLayers } from './useLiveLayers';
 
 type Screen = 'landing' | 'analysing' | 'report' | 'fullreport' | 'creating' | 'workspace' | 'compare' | 'live';
 const STEP_MS = 650; // how fast a fix's steps tick on the card while the backend tests it (visual only)
@@ -26,6 +28,7 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>('landing');
   const [request, setRequest] = useState<AnalyseRequest>(null);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
+  const liveAnalysis = useLiveLayers(analysis);
   const [layer, setLayer] = useState(0);
   const [side, setSide] = useState<0 | 1>(0);
   const [incident, setIncident] = useState<Incident | null>(null); // the Shadow Box session, from the backend
@@ -34,6 +37,8 @@ export default function App() {
   const [flowStep, setFlowStep] = useState<Record<string, number>>({});
   const [justDone, setJustDone] = useState<number | null>(null); // keeps the centre card flipped for a moment
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [liveConfirmed, setLiveConfirmed] = useState(true); // false when entered via a bad layer's "Shadow Paging?" gate
+  const [liveIssueLayer, setLiveIssueLayer] = useState<string | null>(null);
   const [closedAt, setClosedAt] = useState<IncidentStatus | null>(null); // sheet closed by hand at this status
   const [testErr, setTestErr] = useState<string | null>(null);
 
@@ -179,10 +184,10 @@ export default function App() {
     switch (screen) {
       case 'landing': return null;
       case 'analysing': return { text: 'Analysing', tone: 'accent' };
-      case 'report': { const n = analysis?.layers.filter((l) => l.status !== 'ok').length ?? 0; return { text: `${n} layer${n === 1 ? '' : 's'} need attention`, tone: n ? 'bad' : 'good' }; }
-      case 'fullreport': return { text: `Health score ${analysis?.score ?? ''}`, tone: 'accent' };
+      case 'report': { const n = liveAnalysis?.layers.filter((l) => l.status !== 'ok').length ?? 0; return { text: `${n} layer${n === 1 ? '' : 's'} need attention`, tone: n ? 'bad' : 'good' }; }
+      case 'fullreport': return { text: `Health score ${liveAnalysis?.score ?? ''}`, tone: 'accent' };
       case 'creating': return { text: 'Creating Shadow Box', tone: 'shadow' };
-      case 'live': return { text: 'Live', tone: 'shadow' };
+      case 'live': return { text: liveIssueLayer ? 'Shadow Paging' : 'Live', tone: 'shadow' };
       default: return testingLayer !== null ? { text: 'Testing in Shadow Box', tone: 'shadow' } : { text: `${fixedLayers.size} fix${fixedLayers.size === 1 ? '' : 'es'} passed`, tone: fixedLayers.size ? 'good' : 'neutral' };
     }
   })();
@@ -213,16 +218,19 @@ export default function App() {
             <PresenceContext.Provider value={null}>
               {screen === 'landing' && (
                 <Landing
-                  onAnalyse={(owner, name) => { setRequest({ owner, name }); setAnalysis(null); setScreen('analysing'); }}
-                  onDemo={() => { setRequest(null); setAnalysis(null); setScreen('analysing'); }}
+                  onAnalyse={(owner, name) => { live.reset().catch(() => {}); setRequest({ owner, name }); setAnalysis(null); setScreen('analysing'); }}
+                  onDemo={() => { live.reset().catch(() => {}); setRequest(null); setAnalysis(null); setScreen('analysing'); }}
                 />
               )}
               {screen === 'analysing' && <Analysing request={request} onDone={onAnalysed} />}
-              {analysis && screen === 'report' && <Report analysis={analysis} index={layer} onIndex={setLayer} onFullReport={() => setScreen('fullreport')} />}
-              {analysis && screen === 'fullreport' && (
-                <FullReport analysis={analysis} onBack={() => setScreen('report')} onOpenLayer={(i) => { setLayer(i); setScreen('report'); }} onCreateShadow={createShadow} onWatchLive={() => setScreen('live')} />
+              {liveAnalysis && screen === 'report' && <Report analysis={liveAnalysis} index={layer} onIndex={setLayer} onFullReport={() => setScreen('fullreport')} />}
+              {liveAnalysis && screen === 'fullreport' && (
+                <FullReport analysis={liveAnalysis} onBack={() => setScreen('report')} onOpenLayer={(i) => { setLayer(i); setScreen('report'); }}
+                  onCreateShadow={createShadow}
+                  onWatchLive={() => { setLiveConfirmed(true); setScreen('live'); }}
+                  onLayerIssue={(i) => { setLiveConfirmed(false); setLiveIssueLayer(liveAnalysis.layers[i].name); setScreen('live'); }} />
               )}
-              {screen === 'live' && <LiveIncident onBack={() => setScreen(analysis ? 'fullreport' : 'landing')} />}
+              {screen === 'live' && <LiveIncident onBack={() => setScreen(analysis ? 'fullreport' : 'landing')} startConfirmed={liveConfirmed} issueLayer={liveIssueLayer} />}
               {analysis && screen === 'creating' && <Creating analysis={analysis} onDone={goWorkspace} />}
               {analysis && screen === 'workspace' && (
                 <Workspace analysis={analysis} index={layer} onIndex={setLayer} recState={recState} flowStep={flowStep} onOption={setOption}

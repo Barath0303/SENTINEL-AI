@@ -16,7 +16,8 @@ export default function LayerHealthList({ analysis, index, onIndex }: { analysis
     <div className="panel health-list" role="list">
       {analysis.layers.map((l, i) => {
         const m = l.metric;
-        const { original } = series(m, i + 1);
+        const realHistory = m.real && m.history && m.history.length > 0 ? m.history.map((p) => p.v) : null;
+        const original = realHistory ? (realHistory.length >= 2 ? realHistory : [realHistory[0], realHistory[0]]) : series(m, i + 1).original;
         return (
           <button key={l.kind} role="listitem" className={'health-row' + (i === index ? ' on' : '')} onClick={() => onIndex(i)}>
             {i === index && <motion.span layoutId="health-row-bg" className="health-bg" transition={spring.snappy} />}
