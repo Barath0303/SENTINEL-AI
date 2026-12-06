@@ -13,6 +13,7 @@ interface Props {
   onIndex: (i: number) => void;
   recState: Record<string, TestState>;
   flowStep: Record<string, number>;
+  approved: boolean; // the real fix (if any) has actually been approved, not just tested
   onOption: (recId: string, optId: string, value: number) => void;
   onTestRec: (rec: Rec) => void;
   fixedLayers: Set<number>;
@@ -81,6 +82,7 @@ export default function Workspace(p: Props) {
                   rec={rec}
                   state={p.recState[rec.id] ?? 'idle'}
                   flowStep={p.flowStep[rec.id] ?? 0}
+                  approved={p.approved}
                   open={firstOpen === rec.id}
                   onToggle={() => setOpenId(firstOpen === rec.id ? '' : rec.id)}
                   onOption={(o, v) => p.onOption(rec.id, o, v)}

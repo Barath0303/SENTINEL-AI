@@ -14,7 +14,7 @@ interface Props {
 export default function TopBar({ repo, status, children }: Props) {
   return (
     <header className="topbar">
-      <div className="brand"><Logo /> Sentinel</div>
+      <div className="brand"><Logo /> Shadow Sentinel</div>
       <AnimatePresence>
         {repo && (
           <motion.span

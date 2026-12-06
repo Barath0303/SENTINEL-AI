@@ -1,4 +1,4 @@
-# SENTINEL-AI (Proof Sentinel)
+# SENTINEL-AI (Shadow Sentinel)
 
 AI ops system: watches a demo app, detects induced failures, diagnoses root cause (Adaption AI primary, Claude/Gemini fallback), tests the fix on a sandboxed Green copy before touching the live Blue app, requires human PIN-gated approval, then swaps traffic and verifies recovery.
 

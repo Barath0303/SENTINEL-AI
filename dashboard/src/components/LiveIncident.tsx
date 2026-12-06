@@ -2,8 +2,8 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { useEffect, useState } from 'react';
 import * as live from '../live';
 import { BrainIncident, BrainMetrics } from '../live';
-import { draw, spring } from '../motion';
-import { Back, Check, Cross, Spark } from './Icons';
+import { spring } from '../motion';
+import { Back, Check, Spark } from './Icons';
 
 const POLL_MS = 1000;
 const HISTORY_LEN = 60; // ~1 minute at the poll interval
@@ -20,25 +20,20 @@ const VITALS: { key: keyof BrainMetrics; label: string; unit: string }[] = [
 
 interface Props {
   onBack: () => void;
-  /** false = opened via a bad layer's gate — ask before revealing the live diagnosis/fix detail. */
-  startConfirmed?: boolean;
+  /** non-null = opened via a bad layer's gate rather than "Watch it live" — gets a Shadow Paging badge. */
   issueLayer?: string | null;
 }
 
 /** New screen — watches the REAL shop-app live. Trigger a scenario from a
  * terminal (curl .../break/<scenario>, or load_generator.py for traffic_flood);
  * this screen only polls and reacts, it never starts anything itself. */
-export default function LiveIncident({ onBack, startConfirmed = true, issueLayer = null }: Props) {
-  const [confirmed, setConfirmed] = useState(startConfirmed);
+export default function LiveIncident({ onBack, issueLayer = null }: Props) {
   const viaGate = issueLayer !== null; // entered through a bad layer's gate, not "Watch it live" — gets its own badge/heading throughout
   const [online, setOnline] = useState(true);
   const [metrics, setMetrics] = useState<BrainMetrics | null>(null);
   const [health, setHealth] = useState<'ok' | 'incident'>('ok');
   const [incident, setIncident] = useState<BrainIncident | null>(null);
   const [history, setHistory] = useState<VitalPoint[]>([]);
-  const [pin, setPin] = useState('');
-  const [err, setErr] = useState('');
-  const [sending, setSending] = useState(false);
 
   useEffect(() => {
     let stopped = false;
@@ -60,32 +55,11 @@ export default function LiveIncident({ onBack, startConfirmed = true, issueLayer
     return () => { stopped = true; clearInterval(id); };
   }, []);
 
-  const submit = async () => {
-    if (sending) return;
-    if (!pin) return setErr('Enter the team PIN.');
-    setErr('');
-    setSending(true);
-    try {
-      setIncident(await live.approve(pin));
-    } catch (e) {
-      const status = (e as { status?: number }).status;
-      setErr(status === 403 ? 'Wrong PIN. Try again.' : status === 409 ? 'Nothing awaiting approval right now.' : 'Backend offline. Nothing was changed.');
-    } finally {
-      setPin('');
-      setSending(false);
-    }
-  };
-
   return (
     <div className="live-screen" style={{ height: '100%', overflow: 'auto', padding: 28 }}>
       <div style={{ maxWidth: 760, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 20 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <button className="btn btn-ghost" style={{ height: 38 }} onClick={onBack}><Back size={16} /> Report</button>
-          {viaGate && (
-            <span className="chip" style={{ background: 'var(--shadow-soft)', color: 'var(--shadow)' }}>
-              <Spark size={12} /> Shadow Paging
-            </span>
-          )}
           <span className="chip" style={{ background: online ? (health === 'ok' ? 'var(--good-soft)' : 'var(--bad-soft)') : 'var(--surface-2)', color: online ? (health === 'ok' ? 'var(--good)' : 'var(--bad)') : 'var(--text-2)' }}>
             <Spark size={12} /> {online ? (health === 'ok' ? 'Live · healthy' : 'Live · incident') : 'Backend offline'}
           </span>
@@ -110,29 +84,16 @@ export default function LiveIncident({ onBack, startConfirmed = true, issueLayer
           </div>
         </div>
 
-        {!confirmed && (
-          <motion.div className="panel" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={spring.gentle} style={{ padding: 20 }}>
-            <h2 style={{ margin: '0 0 8px' }}>Start Shadow Paging?</h2>
-            <p style={{ margin: '0 0 18px', fontSize: 14, color: 'var(--text-2)' }}>
-              Sentinel found an issue{issueLayer ? ` in ${issueLayer}` : ''} and is already diagnosing it. Open Shadow Paging to watch the live diagnosis and sandbox test, and approve the fix yourself.
-            </p>
-            <div style={{ display: 'flex', gap: 10 }}>
-              <button className="btn btn-ghost" onClick={onBack}>Cancel</button>
-              <button className="btn btn-primary" onClick={() => setConfirmed(true)}>Start Shadow Paging</button>
-            </div>
-          </motion.div>
-        )}
-
-        {confirmed && !incident && (
+        {/* On "Watch it live" (not Shadow Paging) we skip the vague "Diagnosing…" stage —
+            that progress is shown on the Workspace recommendation card instead; this screen
+            just stays on the healthy/waiting view until there's something real to show. */}
+        {!(incident && (viaGate || incident.status !== 'diagnosing')) && (
           <div className="empty">Healthy. Break something from a terminal (curl .../break/&lt;scenario&gt;, or load_generator.py) to watch Sentinel react here.</div>
         )}
 
         <AnimatePresence>
-          {confirmed && incident && (
+          {incident && (viaGate || incident.status !== 'diagnosing') && (
             <motion.div key={incident.id} className="panel" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={spring.gentle} style={{ padding: 20 }}>
-              {viaGate && (
-                <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: 0.5, textTransform: 'uppercase', color: 'var(--shadow)', marginBottom: 10 }}>Shadow Paging</div>
-              )}
               <StatusHeader incident={incident} />
 
               {incident.diagnosis && (
@@ -177,59 +138,9 @@ export default function LiveIncident({ onBack, startConfirmed = true, issueLayer
                 ))}
               </ol>
 
-              {incident.status === 'awaiting_approval' && (
-                <div style={{ marginTop: 16 }}>
-                  <label htmlFor="live-pin" style={{ display: 'block', fontWeight: 600, fontSize: 13, margin: '0 0 8px' }}>Team PIN</label>
-                  <input id="live-pin" className="pin" type="password" inputMode="numeric" autoComplete="off" placeholder="••••" value={pin} onChange={(e) => { setPin(e.target.value); setErr(''); }} />
-                  {err && <p className="err" role="alert">{err}</p>}
-                  <button className="btn btn-primary" style={{ width: '100%', marginTop: 14 }} disabled={sending} onClick={submit}>
-                    {sending ? 'Sending…' : 'Approve & swap'}
-                  </button>
-                </div>
-              )}
-
-              {(incident.status === 'applying' || incident.status === 'verifying') && (
-                <div style={{ textAlign: 'center', padding: '10px 0 4px' }}>
-                  <div className="swap-row">
-                    <div className="swap-box" style={{ background: 'var(--original-soft)', color: 'var(--original)' }}><strong>Original</strong><br />stays alive for undo</div>
-                    <div className="swap-lane" aria-hidden="true">
-                      {[0, 1, 2, 3, 4].map((k) => (
-                        <motion.span key={k} initial={{ left: 0, opacity: 0 }} animate={{ left: 112, opacity: [0, 1, 1, 0] }} transition={{ duration: 1, repeat: Infinity, delay: k * 0.2, ease: 'linear' }} />
-                      ))}
-                    </div>
-                    <motion.div className="swap-box" animate={{ background: incident.status === 'verifying' ? 'var(--good-soft)' : 'var(--shadow-soft)', color: incident.status === 'verifying' ? 'var(--good)' : 'var(--shadow)' }} transition={{ duration: 0.5 }}>
-                      <strong>{incident.status === 'verifying' ? 'Now live' : 'Shadow Box'}</strong><br />{incident.status === 'verifying' ? 'serving visitors' : 'swapping…'}
-                    </motion.div>
-                  </div>
-                  {incident.status === 'verifying' && (
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
-                      <svg className="ring" viewBox="0 0 100 100" aria-hidden="true">
-                        <circle cx="50" cy="50" r="42" fill="none" stroke="var(--line)" strokeWidth="8" />
-                        <motion.circle cx="50" cy="50" r="42" fill="none" stroke="var(--good)" strokeWidth="8" strokeLinecap="round" style={{ rotate: -90, transformOrigin: '50% 50%' }} initial={draw(0)} animate={draw(1)} transition={{ duration: 60, ease: 'linear' }} />
-                      </svg>
-                      <div style={{ fontWeight: 600 }}>Confirming recovery for 60 s…</div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {incident.status === 'resolved' && (
-                <div style={{ textAlign: 'center', padding: '14px 0 4px' }}>
-                  <motion.div initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={spring.snappy} style={{ width: 56, height: 56, borderRadius: '50%', background: 'var(--good-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 10px' }}>
-                    <Check size={28} color="var(--good)" />
-                  </motion.div>
-                  <h2 style={{ margin: 0 }}>Recovered</h2>
-                </div>
-              )}
-
-              {incident.status === 'failed' && (
-                <div style={{ textAlign: 'center', padding: '14px 0 4px' }}>
-                  <motion.div initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={spring.snappy} style={{ width: 56, height: 56, borderRadius: '50%', background: 'var(--bad-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 10px' }}>
-                    <Cross size={28} color="var(--bad)" />
-                  </motion.div>
-                  <h2 style={{ margin: 0 }}>Recovery failed</h2>
-                </div>
-              )}
+              {/* Approving and the applying/verifying/resolved/failed stages that follow are
+                  shown once, globally, by ReviewSheet (it overlays every screen once this
+                  incident leaves awaiting_approval) — not duplicated here. */}
             </motion.div>
           )}
         </AnimatePresence>

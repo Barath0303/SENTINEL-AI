@@ -45,6 +45,7 @@ export interface Rec {
   options: RecOption[];
   flow: string[];   // the steps the fix runs through in the Shadow Box
   willFail?: boolean;
+  real?: boolean;   // true for the one Shadow Box card backed by a genuine brain.py incident, not simulated
 }
 
 export interface Analysis {

@@ -1,4 +1,4 @@
-"""Demo shop app with four induced failure scenarios, for Proof Sentinel to
+"""Demo shop app with four induced failure scenarios, for Shadow Sentinel to
 detect and heal: a memory leak, a traffic flood (real concurrency, not a
 faked number — see shop-app/load_generator.py), a slow DB dependency (see
 shop-db/), and a bad update (this same codebase, built with BUGGY=1 as the
@@ -125,7 +125,7 @@ def _track_request_end(exc=None):
 
 @app.route("/")
 def storefront():
-    return jsonify({"shop": "Proof Sentinel Demo Store", "items": 42})
+    return jsonify({"shop": "Shadow Sentinel Demo Store", "items": 42})
 
 
 @app.route("/health")

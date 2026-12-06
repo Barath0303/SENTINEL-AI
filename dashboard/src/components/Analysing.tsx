@@ -23,9 +23,20 @@ export default function Analysing({ request, onDone }: { request: AnalyseRequest
   useEffect(() => {
     if (started.current) return; // StrictMode runs effects twice in dev
     started.current = true;
-    const times = [500, 1100, 1550, 2000, 2450, 2900, 3500];
-    times.forEach((t, i) => setTimeout(() => setPhase(i + 1), t));
-    const minWait = new Promise((r) => setTimeout(r, 4200));
+    // Spaced across ~11s (not the repo fetch's real ~1-2s) so the layer-by-layer
+    // reveal and its captions read as real analysis happening, not an instant flash
+    // followed by a long frozen caption while minWait is still ticking down.
+    const steps: { t: number; msg: string }[] = [
+      { t: 900, msg: 'Splitting the website layer…' },
+      { t: 2600, msg: 'Mapping layout & interactions…' },
+      { t: 4300, msg: 'Tracing API routes…' },
+      { t: 6000, msg: 'Inspecting the app server & Dockerfile…' },
+      { t: 7700, msg: 'Checking the database layer…' },
+      { t: 9400, msg: 'Cross-checking dependencies…' },
+      { t: 10800, msg: 'Finishing up…' },
+    ];
+    steps.forEach(({ t, msg }, i) => setTimeout(() => { setPhase(i + 1); setMsg(msg); }, t));
+    const minWait = new Promise((r) => setTimeout(r, 11300));
     const work: Promise<Analysis> = request
       ? fetchRepo(request.owner, request.name, setMsg).then((raw) => { setMsg('Sorting files into layers and checking the code…'); return buildAnalysis(raw); })
           .catch((e: Error) => demoAnalysis(`Couldn't read ${request.owner}/${request.name}: ${e.message}. Showing the built-in demo instead.`))

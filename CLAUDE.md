@@ -1,4 +1,4 @@
-# Proof Sentinel (SENTINEL-AI) — context for Claude Code
+# Shadow Sentinel (SENTINEL-AI) — context for Claude Code
 
 This is a 12-hour hackathon build (TRIVORA 2026, "Autonomous AI Operations" track). Two people, two laptops, working in parallel.
 

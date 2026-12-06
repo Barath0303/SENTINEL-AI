@@ -1,6 +1,6 @@
-# Sentinel — UI (dummy data)
+# Shadow Sentinel — UI (dummy data)
 
-Clean, animated front-end for Proof Sentinel. Everything runs on **dummy data**, so the
+Clean, animated front-end for Shadow Sentinel. Everything runs on **dummy data**, so the
 team can build and polish the look and motion before the backend is ready.
 
 ## Run it (VS Code)

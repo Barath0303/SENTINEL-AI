@@ -6,13 +6,54 @@ import { Check, Cross, Git } from './Icons';
 
 export interface Change { id: string; title: string; layer: string; impact: string }
 
+export interface Report {
+  before: Record<string, number> | null;
+  after: Record<string, number> | null;
+  timeToResolve: number | null;
+}
+
 interface Props {
   changes: Change[];
   status: IncidentStatus | null; // drives which stage is shown
   prUrl: string | null;
+  canUndo?: boolean; // false once a real brain.py fix was applied — it has no /undo
+  report?: Report | null; // real before/after metrics — only set for the one real live fix
   onApprove: (pin: string, recIds: string[]) => Promise<void>;
   onUndo: (pin: string) => Promise<void>;
   onClose: () => void;
+}
+
+const fmt = (v: number) => (Number.isInteger(v) ? v : v.toFixed(2));
+
+function ReportCard({ report }: { report: Report }) {
+  if (!report.before) return null;
+  return (
+    <div className="pr-card" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
+      <strong>Before → after</strong>
+      {Object.entries(report.before).map(([k, before]) => {
+        const after = report.after?.[k];
+        const better = after != null && after < before;
+        const worse = after != null && after > before;
+        return (
+          <div key={k} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
+            <span style={{ color: 'var(--text-2)', textTransform: 'capitalize' }}>{k}</span>
+            <span className="mono">
+              {fmt(before)}
+              {after != null && (
+                <> {'→'} <strong style={{ color: better ? 'var(--good)' : worse ? 'var(--bad)' : 'inherit' }}>{fmt(after)}</strong></>
+              )}
+            </span>
+          </div>
+        );
+      })}
+      {report.timeToResolve != null && (
+        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, borderTop: '1px solid var(--line)', paddingTop: 8 }}>
+          <span style={{ color: 'var(--text-2)' }}>Time to resolve</span>
+          <span className="mono">{report.timeToResolve.toFixed(1)}s</span>
+        </div>
+      )}
+    </div>
+  );
 }
 
 type Stage = 'review' | 'swapping' | 'verifying' | 'done' | 'failed';
@@ -37,7 +78,7 @@ function explain(e: unknown, what: string) {
 }
 
 /** Screen 8 — bottom sheet: pick passed changes, PIN → backend, then follow the backend's status. */
-export default function ReviewSheet({ changes, status, prUrl, onApprove, onUndo, onClose }: Props) {
+export default function ReviewSheet({ changes, status, prUrl, canUndo = true, report = null, onApprove, onUndo, onClose }: Props) {
   const [picked, setPicked] = useState<Record<string, boolean>>(() => Object.fromEntries(changes.map((c) => [c.id, true])));
   const [pin, setPin] = useState('');
   const [err, setErr] = useState('');
@@ -96,7 +137,7 @@ export default function ReviewSheet({ changes, status, prUrl, onApprove, onUndo,
           {stage === 'review' && (
             <motion.div key="review" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
               <h2 style={{ margin: '0 0 4px', fontSize: 22 }}>Review &amp; apply</h2>
-              <p style={{ margin: '0 0 12px', color: 'var(--text-2)', fontSize: 14 }}>These passed in the Shadow Box. Approving swaps live traffic to the fixed copy, then checks it stays healthy for 60 s.</p>
+              <p style={{ margin: '0 0 12px', color: 'var(--text-2)', fontSize: 14 }}>These passed in the Shadow Box. Approving swaps live traffic to the fixed copy, then checks it stays healthy for 20 s.</p>
               {changes.map((c, k) => (
                 <motion.label key={c.id} className="change" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring.normal, delay: 0.05 * k }}>
                   <input type="checkbox" checked={!!picked[c.id]} onChange={(e) => setPicked({ ...picked, [c.id]: e.target.checked })} />
@@ -120,7 +161,7 @@ export default function ReviewSheet({ changes, status, prUrl, onApprove, onUndo,
                 <div className="swap-box" style={{ background: 'var(--original-soft)', color: 'var(--original)' }}><strong>Original</strong><br />stays alive for undo</div>
                 <div className="swap-lane" aria-hidden="true">
                   {[0, 1, 2, 3, 4].map((k) => (
-                    <motion.span key={k} initial={{ left: 0, opacity: 0 }} animate={{ left: 112, opacity: [0, 1, 1, 0] }} transition={{ duration: 1, repeat: Infinity, delay: k * 0.2, ease: 'linear' }} />
+                    <motion.span key={k} initial={{ x: 0, opacity: 0 }} animate={{ x: 112, opacity: [0, 1, 1, 0] }} transition={{ duration: 1, repeat: Infinity, delay: k * 0.2, ease: 'linear' }} />
                   ))}
                 </div>
                 <motion.div className="swap-box" animate={{ background: stage === 'verifying' ? 'var(--good-soft)' : 'var(--shadow-soft)', color: stage === 'verifying' ? 'var(--good)' : 'var(--shadow)' }} transition={{ duration: 0.5 }}>
@@ -131,9 +172,9 @@ export default function ReviewSheet({ changes, status, prUrl, onApprove, onUndo,
                 <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={spring.gentle} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
                   <svg className="ring" viewBox="0 0 100 100" aria-hidden="true">
                     <circle cx="50" cy="50" r="42" fill="none" stroke="var(--line)" strokeWidth="8" />
-                    <motion.circle cx="50" cy="50" r="42" fill="none" stroke="var(--good)" strokeWidth="8" strokeLinecap="round" style={{ rotate: -90, transformOrigin: '50% 50%' }} initial={draw(0)} animate={draw(1)} transition={{ duration: 60, ease: 'linear' }} />
+                    <motion.circle cx="50" cy="50" r="42" fill="none" stroke="var(--good)" strokeWidth="8" strokeLinecap="round" style={{ rotate: -90, transformOrigin: '50% 50%' }} initial={draw(0)} animate={draw(1)} transition={{ duration: 20, ease: 'linear' }} />
                   </svg>
-                  <div style={{ fontWeight: 600 }}>Confirming recovery for 60 s…</div>
+                  <div style={{ fontWeight: 600 }}>Confirming recovery for 20 s…</div>
                   {USE_MOCK && <div style={{ fontSize: 12, color: 'var(--text-3)' }}>(mock backend: finishes early)</div>}
                 </motion.div>
               )}
@@ -147,19 +188,20 @@ export default function ReviewSheet({ changes, status, prUrl, onApprove, onUndo,
                 <Check size={32} color="var(--good)" />
               </motion.div>
               <h2 style={{ textAlign: 'center', margin: '0 0 4px' }}>Recovered and verified</h2>
-              <p style={{ textAlign: 'center', color: 'var(--text-2)', margin: '0 0 18px' }}>Healthy for 60 s after the swap.</p>
+              <p style={{ textAlign: 'center', color: 'var(--text-2)', margin: '0 0 18px' }}>Healthy for 20 s after the swap.</p>
               <motion.div className="pr-card" initial={{ rotateX: -90, opacity: 0 }} animate={{ rotateX: 0, opacity: 1 }} transition={{ ...spring.normal, delay: 0.25 }} style={{ transformPerspective: 800 }}>
                 <Git size={22} />
                 <div style={{ flex: 1 }}>
                   <strong>{prUrl ? 'Pull request opened' : 'Incident report saved'}</strong>
                   <div style={{ fontSize: 13, color: 'var(--text-2)' }}>
                     {prUrl ? `${changes.length} change${changes.length === 1 ? '' : 's'} · waiting for team review on GitHub` : 'No pull request link from the backend yet'}
-                    {prUrl && USE_MOCK ? ' (mock: links to the repo’s pull requests)' : ''}
+                    {prUrl && USE_MOCK && canUndo ? ' (mock: links to the repo’s pull requests)' : ''}
                   </div>
                 </div>
                 {prUrl && <a href={prUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--accent)', fontWeight: 600, fontSize: 14 }}>View PR →</a>}
               </motion.div>
-              <UndoRow undoing={undoing} sending={sending} pinField={pinField} onStart={() => { setUndoing(true); setErr(''); }} onCancel={() => setUndoing(false)} onUndo={() => submit('undo')} onClose={onClose} />
+              {report && <ReportCard report={report} />}
+              <UndoRow canUndo={canUndo} undoing={undoing} sending={sending} pinField={pinField} onStart={() => { setUndoing(true); setErr(''); }} onCancel={() => setUndoing(false)} onUndo={() => submit('undo')} onClose={onClose} />
             </motion.div>
           )}
 
@@ -169,8 +211,9 @@ export default function ReviewSheet({ changes, status, prUrl, onApprove, onUndo,
                 <Cross size={32} color="var(--bad)" />
               </motion.div>
               <h2 style={{ textAlign: 'center', margin: '0 0 4px' }}>Recovery failed</h2>
-              <p style={{ textAlign: 'center', color: 'var(--text-2)', margin: '0 0 18px' }}>The app was still unhealthy after the swap. Undo to put traffic back on the original.</p>
-              <UndoRow undoing={undoing} sending={sending} pinField={pinField} onStart={() => { setUndoing(true); setErr(''); }} onCancel={() => setUndoing(false)} onUndo={() => submit('undo')} onClose={onClose} />
+              <p style={{ textAlign: 'center', color: 'var(--text-2)', margin: '0 0 18px' }}>{canUndo ? 'The app was still unhealthy after the swap. Undo to put traffic back on the original.' : 'The app was still unhealthy after the swap.'}</p>
+              {report && <ReportCard report={report} />}
+              <UndoRow canUndo={canUndo} undoing={undoing} sending={sending} pinField={pinField} onStart={() => { setUndoing(true); setErr(''); }} onCancel={() => setUndoing(false)} onUndo={() => submit('undo')} onClose={onClose} />
             </motion.div>
           )}
         </AnimatePresence>
@@ -179,7 +222,15 @@ export default function ReviewSheet({ changes, status, prUrl, onApprove, onUndo,
   );
 }
 
-function UndoRow({ undoing, sending, pinField, onStart, onCancel, onUndo, onClose }: { undoing: boolean; sending: boolean; pinField: JSX.Element; onStart: () => void; onCancel: () => void; onUndo: () => void; onClose: () => void }) {
+function UndoRow({ canUndo, undoing, sending, pinField, onStart, onCancel, onUndo, onClose }: { canUndo: boolean; undoing: boolean; sending: boolean; pinField: JSX.Element; onStart: () => void; onCancel: () => void; onUndo: () => void; onClose: () => void }) {
+  if (!canUndo) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 20 }}>
+        <p style={{ margin: 0, fontSize: 12, color: 'var(--text-3)' }}>This was a real applied fix — undo isn’t available.</p>
+        <button className="btn btn-primary" onClick={onClose}>Done</button>
+      </div>
+    );
+  }
   if (undoing) {
     return (
       <div>

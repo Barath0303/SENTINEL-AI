@@ -1,4 +1,4 @@
-# AI usage in Proof Sentinel
+# AI usage in Shadow Sentinel
 
 ## Provider chain
 

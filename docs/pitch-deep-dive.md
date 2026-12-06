@@ -1,4 +1,4 @@
-# Proof Sentinel — Deep-Dive Reference (for the pitch deck)
+# Shadow Sentinel — Deep-Dive Reference (for the pitch deck)
 
 Everything below is pulled directly from the working code, not aspirational. Every
 number has a file + line you can point to if a judge asks "where does that come
@@ -8,7 +8,7 @@ from?" Section 9 lists, explicitly, what is **not** built yet — use it, don't 
 
 ## 1. One-line pitch
 
-**Proof Sentinel watches a live app, catches a failure against its own learned
+**Shadow Sentinel watches a live app, catches a failure against its own learned
 normal, proves a fix works on a disposable copy before touching production, and
 only then — with a human's sign-off — applies it. Every step is logged as
 evidence, not just a claim.**
@@ -22,11 +22,11 @@ WATCH (poll metrics+logs, 2s)
    → DETECT (deviation from rolling baseline, per-metric multiplier)
       → DIAGNOSE (3-tier AI fallback → one scenario key + evidence + confidence)
          → SANDBOX-TEST (candidate fix on a disposable Green container)
-            → TRUST SCORE (calculated, not AI-invented, gates auto-apply)
-               → HUMAN APPROVAL (PIN-gated) ──or── 5-min no-response auto-apply if trust ≥ 60
+            → TRUST SCORE (calculated, not AI-invented — informs the human, never bypasses them)
+               → HUMAN APPROVAL (PIN-gated — always required, at any trust score)
                   → APPLY (swap / scale / rollback / reset — never freehand code)
-                     → VERIFY (60s continuous health poll)
-                        → RECORD (SQLite history row = the recovery report)
+                     → VERIFY (20s continuous health poll)
+                        → RECORD (SQLite history row + a real GitHub PR on the demo repo)
 ```
 
 Nothing in this loop writes or executes new code. The AI's only power is to pick
@@ -197,11 +197,11 @@ and is **deliberately simple, deterministic arithmetic**, not a second model cal
 | Pattern match | **+40** | The raw metrics/logs actually match the *expected* signature for the guessed scenario (a hand-written rule per scenario — e.g. `traffic_flood` requires `in_flight ≥ 3` AND `errors == 0`) |
 | Sandbox result | **+40** | The sandbox comparison in §6 passed |
 | Seen before | **+20** | This exact scenario key has a successful resolution already in `history.db` |
-| **Threshold** | **≥ 60** | Below this, the system **will not auto-apply** — ever, even past the 5-minute no-response window. A human can always approve manually at any score; the threshold only blocks the *automatic* bypass. |
+| **Threshold** | **≥ 60** (defined in code, not currently wired to any gate) | There is no automatic-apply path in the current build — the system **always** waits for a human to approve, at any trust score, including 100 (`brain.py`'s own comment: *"trust_score is shown to inform that call, not to skip it"*). The threshold today only colors the progress bar in the UI; see §16 for what was scoped but not built. |
 
 ---
 
-## 8. Approval, auto-apply, and verification — the human-in-the-loop gate
+## 8. Approval and verification — the human-in-the-loop gate
 
 File: `sentinel/brain.py`
 
@@ -209,9 +209,7 @@ File: `sentinel/brain.py`
 |---|---|---|
 | Approve gate | **Shared PIN**, checked server-side against backend `.env` only | A public, no-login dashboard would otherwise let anyone trigger a real production change. The PIN **never** exists in the React/Vercel source — that build is public, readable JavaScript, so an embedded PIN there isn't a secret at all |
 | Incidents in flight | **1 at a time** — new `/break` calls rejected with `409` while one is active | A public link with no login must not be spammable mid-demo |
-| Auto-reset / auto-apply timeout | **300 s (5 min)** of no human response | Only fires if trust score (§7) is **≥ 60** — never below |
-| Auto-reset poll interval | **5 s** | How often the brain checks whether the timeout has elapsed |
-| Post-swap/post-fix health verification | **60 s continuous polling, every 3 s** (container-based fixes) | If still unhealthy after 60 s → status `"recovery failed"`, not a silent "success". This is the minimum needed to honestly claim "identify unsuccessful recovery attempts." |
+| Post-swap/post-fix health verification | **20 s continuous polling, every 3 s** (container-based fixes) | Tuned down from an original 60 s for live-demo pacing (§12's measured runs predate this change). If still unhealthy at the end → status `"recovery failed"`, not a silent "success". This is the minimum needed to honestly claim "identify unsuccessful recovery attempts." |
 | Post-DB-reset verification | **15 s, every 3 s** (`slow_db` only) | Shorter than the container check — a config reset is instant, there's nothing to "boot" |
 | Baseline re-warm | Automatic on resolve | The watcher's rolling baseline resets after every resolved incident, so it re-learns the post-fix healthy state rather than comparing against the old (broken) one |
 
@@ -309,8 +307,21 @@ Two genuinely different surfaces exist in `dashboard/`, deliberately kept separa
    measurement.
 2. **Live incident screen** (`live.ts` + `LiveIncident.tsx`) — a direct client for
    the real, already-running `brain.py` (`/status`, `/incident`, `/approve`),
-   polling every 2 s, showing the real trust score, real sandbox before/after
+   polling every 1 s, showing the real trust score, real sandbox before/after
    numbers, and the real PIN-gated approve flow — not mocked.
+
+**The two tracks are merged, not switched between.** `useLiveLayers.ts` polls
+`brain.py` every second and, whenever a real incident exists, overlays it onto
+the static analysis: the affected layer card flips to "bad" with a real
+summary line, that layer's metric gets replaced with the real polled number,
+and the real recommendation is injected into the same recommendation list the
+simulated code-derived ones live in — so the Shadow Box, Compare, and Review
+sheet never need to know which card is real and which is simulated; they just
+render whatever's in the list. The one tell: a real recommendation carries
+`real: true` and `source: 'runtime'`, which `RecCard.tsx` uses to show "From
+the live incident" instead of "From live numbers (simulated)," and to skip
+offering a manual "test" button (brain.py already tests it on its own, before
+a human ever sees the card).
 
 For the demo: the shop-app repo was pushed standalone to
 **`github.com/MDN360X-cook/shop-app`** (separate from the main monorepo) so it can
@@ -321,10 +332,69 @@ spotless first pass would look staged).
 
 ---
 
-## 14. What is NOT implemented yet (say this up front, don't wait to be asked)
+## 14. Real GitHub PR + before/after report — the recovery report leaves the dashboard
+
+File: `sentinel/github_pr.py`, `sentinel/brain.py`
+
+Every resolved incident, besides the SQLite row in §12, also tries to open a
+**real pull request** on the analyzed demo repo (`MDN360X-cook/shop-app`, via
+`GITHUB_REPO`/`GITHUB_TOKEN` in `.env`) — not a simulated link:
+
+1. Reads the repo's actual default branch via the GitHub REST API, branches
+   off it as `sentinel/<scenario>-<timestamp>`.
+2. Commits `sentinel-reports/<scenario>-<timestamp>.md` — the AI's evidence,
+   confidence, trust score, the fix applied, the sandbox before/after numbers,
+   the **real production before/after metrics**, and time-to-resolve.
+3. Opens the PR with the same content as its body.
+
+Most scenarios here are infrastructure actions (restart, scale, rollback) with
+no shop-app source diff to commit — so what's pushed is an honest incident
+report, not a fabricated code fix. If `GITHUB_TOKEN`/`GITHUB_REPO` aren't set,
+`open_incident_pr` just returns `None` and the demo keeps working with no PR
+link shown — never a hard failure.
+
+This runs **after** the lock that flips the incident to `resolved` is
+released, specifically so a slow or unreachable GitHub call never delays the
+dashboard from showing "resolved" — the PR link appears a moment later,
+asynchronously, via the next `/recommendation` poll.
+
+**Before/after report**: `_before_metrics` is captured the instant an
+incident is detected; `_after_metrics` is polled fresh right after the health
+check in §8 finishes (pass or fail). Both are exposed via `/recommendation` as
+`before_metrics`/`after_metrics`/`time_to_resolve`, and rendered in the Review
+sheet's "Recovered and verified"/"Recovery failed" screens as a metric-by-
+metric before→after table, color-coded by whether each metric improved. This
+is the concrete, numeric answer to "how efficient is the applied fix" — not
+just the sandbox's pass/fail.
+
+Independently verified during testing, not just trusted from the app's own
+claim: PRs opened live against `MDN360X-cook/shop-app` and confirmed via
+GitHub's own public API.
+
+---
+
+## 15. Health score vs. trust score — two different numbers, often confused
+
+| | **Health score** | **Trust score** |
+|---|---|---|
+| Scope | The whole analyzed repo | One specific incident |
+| Formula | `100 − Σ(bad layer×16 + warn layer×7)`, floored at 20 (`useLiveLayers.ts`/`analyze.ts`) | Pattern match (+40) + sandbox passed (+40) + seen before (+20) (`trust.py`) |
+| Answers | "How many of the 5 checked layers currently look unhealthy?" | "How much does the independent, non-AI check agree with the AI's diagnosis and fix?" |
+| Shown | Top bar, repo overview, layer-by-layer report | The one real Shadow Box card, the Review sheet |
+| Gates anything? | No — purely descriptive | No — see §7's note; informs the human, never bypasses them |
+
+They move independently: a repo can show Health score 100 (no layer currently
+flagged "bad") while a past incident's trust score sits anywhere from 0–100,
+because trust score is a snapshot of one already-resolved diagnosis, not a
+live repo-wide indicator.
+
+---
+
+## 16. What is NOT implemented yet (say this up front, don't wait to be asked)
 
 | Feature | Status | Why it's missing |
 |---|---|---|
+| **5-minute no-response auto-reset/auto-apply** (build spec §2a #9) | Not built | `incident["_awaiting_since"]` is set the moment an incident reaches `awaiting_approval`, but nothing reads it — no background loop clears or auto-applies a stale incident. One left unapproved just sits there until a human acts or `/reset` is called by hand |
 | **Surprise mode** (trigger a random scenario without telling the AI which) | Not built | Deprioritized stretch feature — explicit team call to protect core-loop quality over breadth |
 | **Fake-recovery detector** (continuous post-fix watch + auto-undo) | Not built | The most work (second watch-loop + undo path) for the lowest relative payoff at this scope. Note: this is distinct from the 60-second post-swap health check in §8, which **is** built and required |
 | **Boss Mode** (`sentinel/boss_mode.py` — AI-written 2-sentence executive summary + estimated downtime cost per incident) | Not built | Planned (§2b of the build spec) but cut for time; would be one more Adaption call per resolved incident |
@@ -337,7 +407,7 @@ spotless first pass would look staged).
 
 ---
 
-## 15. Anticipated Q&A — honest answers already decided in advance
+## 17. Anticipated Q&A — honest answers already decided in advance
 
 - **"Why only 4 failure types?"** — Two end-to-end, well-tested failure types with
   real evidence beats six shallow, flaky ones. All four are actually built here.
@@ -357,6 +427,15 @@ spotless first pass would look staged).
   public, no-login demo; the PIN still satisfies "human approval before a
   destructive action" without building auth that wasn't in budget.
 - **"How do you know the fix actually worked, not just that you think it did?"** —
-  §6's before/after sandbox comparison plus §8's 60-second continuous post-apply
-  health check; a fix that doesn't hold for 60 seconds is reported as
-  `"recovery failed"`, not silently marked resolved.
+  §6's before/after sandbox comparison plus §8's 20-second continuous post-apply
+  health check; a fix that doesn't hold is reported as `"recovery failed"`, not
+  silently marked resolved. §14's before/after report then shows the real
+  production numbers, not just the sandbox's.
+- **"Is the GitHub PR real, or just a link you're showing?"** — Real. §14
+  walks through exactly what it commits and opens, via the plain GitHub REST
+  API, and it was independently checked against GitHub's own API during
+  testing, not just taken on brain.py's word.
+- **"What's the difference between the health score and the trust score?"** —
+  Two unrelated numbers that happen to both be "0–100." See §15 — health
+  score is a repo-wide snapshot across 5 layers; trust score is a per-incident
+  sanity check on one diagnosis. Neither gates anything automatically.

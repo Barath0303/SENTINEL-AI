@@ -28,7 +28,7 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>('landing');
   const [request, setRequest] = useState<AnalyseRequest>(null);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
-  const liveAnalysis = useLiveLayers(analysis);
+  const { analysis: liveAnalysis, liveRec, liveIncidentStatus } = useLiveLayers(analysis);
   const [layer, setLayer] = useState(0);
   const [side, setSide] = useState<0 | 1>(0);
   const [incident, setIncident] = useState<Incident | null>(null); // the Shadow Box session, from the backend
@@ -37,13 +37,21 @@ export default function App() {
   const [flowStep, setFlowStep] = useState<Record<string, number>>({});
   const [justDone, setJustDone] = useState<number | null>(null); // keeps the centre card flipped for a moment
   const [reviewOpen, setReviewOpen] = useState(false);
-  const [liveConfirmed, setLiveConfirmed] = useState(true); // false when entered via a bad layer's "Shadow Paging?" gate
-  const [liveIssueLayer, setLiveIssueLayer] = useState<string | null>(null);
+  const [liveIssueLayer, setLiveIssueLayer] = useState<string | null>(null); // non-null when entered via a bad layer, for the Shadow Paging badge
   const [closedAt, setClosedAt] = useState<IncidentStatus | null>(null); // sheet closed by hand at this status
   const [testErr, setTestErr] = useState<string | null>(null);
+  const [liveApplied, setLiveApplied] = useState(false); // the last approve included the real live fix — no /undo exists for it
 
   const nLayers = analysis?.layers.length ?? 5;
   const status = incident?.status ?? null;
+  // The real incident's own status (awaiting_approval/applying/verifying/resolved/failed) takes
+  // over Compare's "Review & apply" gate and the sheet's progress display once it's the real fix
+  // being reviewed — the mock incident never reaches these for a purely-live recommendation.
+  const effectiveStatus = liveRec && ['awaiting_approval', 'applying', 'verifying', 'resolved', 'failed'].includes(liveRec.recommendation.status)
+    ? (liveRec.recommendation.status as IncidentStatus)
+    : status;
+  // the real fix's "Wait for approval" step is only actually done once it has moved past awaiting_approval
+  const liveApproved = !!liveRec && effectiveStatus !== null && effectiveStatus !== 'awaiting_approval';
 
   // ── poll the backend (or the mock) once the Shadow Box exists ──
   const poll = useCallback(async () => {
@@ -64,10 +72,11 @@ export default function App() {
   const recState = useMemo(() => {
     const out: Record<string, TestState> = {};
     for (const r of incident?.recommendations ?? []) out[r.id] = r.test === 'failed' && retry.has(r.id) ? 'idle' : r.test;
+    if (liveRec) out[liveRec.rec.id] = liveRec.recommendation.test;
     return out;
-  }, [incident, retry]);
+  }, [incident, retry, liveRec]);
 
-  const testingRec = analysis?.recs.find((r) => recState[r.id] === 'testing') ?? null;
+  const testingRec = liveAnalysis?.recs.find((r) => recState[r.id] === 'testing') ?? null;
 
   // steps light up one by one while the backend is testing (stops on the last one until the result arrives)
   useEffect(() => {
@@ -83,7 +92,7 @@ export default function App() {
   const prevStates = useRef<Record<string, TestState>>({});
   const flipBack = useRef<ReturnType<typeof setTimeout>>();
   useEffect(() => {
-    for (const r of analysis?.recs ?? []) {
+    for (const r of liveAnalysis?.recs ?? []) {
       const now = recState[r.id];
       if (prevStates.current[r.id] === 'testing' && (now === 'passed' || now === 'failed')) {
         setJustDone(r.layer);
@@ -92,11 +101,12 @@ export default function App() {
       }
     }
     prevStates.current = { ...recState };
-  }, [recState, analysis]);
+  }, [recState, liveAnalysis]);
   useEffect(() => () => clearTimeout(flipBack.current), []);
 
   // ── actions: each only asks the backend; the next poll shows the result ──
   const testRec = useCallback((rec: Rec) => {
+    if (rec.real) return; // brain.py already runs this fix's test on its own — nothing to trigger
     setTestErr(null);
     setRetry((s) => { const n = new Set(s); n.delete(rec.id); return n; });
     const options = Object.fromEntries(rec.options.map((o) => [o.label, o.choices[o.value]]));
@@ -113,11 +123,14 @@ export default function App() {
   }, []);
 
   const approve = useCallback(async (pin: string, ids: string[]) => {
-    const updated = await api.approve(pin, ids);
+    const isLive = !!liveRec && ids.includes(liveRec.rec.id);
+    setLiveApplied(isLive);
+    if (isLive) await live.approve(pin); // real PIN check + applies the one genuine fix in brain.py
+    const mockIds = ids.filter((id) => !liveRec || id !== liveRec.rec.id);
+    if (mockIds.length > 0) setIncident(await api.approve(pin, mockIds));
     setClosedAt(null);
-    setIncident(updated);
     poll();
-  }, [poll]);
+  }, [poll, liveRec]);
 
   const undo = useCallback(async (pin: string) => {
     const updated = await api.undo(pin);
@@ -128,21 +141,21 @@ export default function App() {
 
   const fixedLayers = useMemo(() => {
     const s = new Set<number>();
-    analysis?.recs.forEach((r) => recState[r.id] === 'passed' && s.add(r.layer));
+    liveAnalysis?.recs.forEach((r) => recState[r.id] === 'passed' && s.add(r.layer));
     return s;
-  }, [analysis, recState]);
+  }, [liveAnalysis, recState]);
 
   const testingLayer = testingRec ? testingRec.layer : null;
 
   const changes: Change[] = useMemo(() => {
-    if (!analysis) return [];
-    return analysis.recs.filter((r) => recState[r.id] === 'passed').map((r) => ({
-      id: r.id, title: r.title + (r.options.length ? ` (${r.options.map((o) => o.choices[o.value]).join(', ')})` : ''), layer: analysis.layers[r.layer].name, impact: r.impact,
+    if (!liveAnalysis) return [];
+    return liveAnalysis.recs.filter((r) => recState[r.id] === 'passed').map((r) => ({
+      id: r.id, title: r.title + (r.options.length ? ` (${r.options.map((o) => o.choices[o.value]).join(', ')})` : ''), layer: liveAnalysis.layers[r.layer].name, impact: r.impact,
     }));
-  }, [analysis, recState]);
+  }, [liveAnalysis, recState]);
 
   // ── keyboard: ↑ ↓ layers, ← → original / shadow ──
-  const sheetVisible = reviewOpen || (status !== null && SHEET_STATUSES.includes(status) && closedAt !== status);
+  const sheetVisible = reviewOpen || (effectiveStatus !== null && SHEET_STATUSES.includes(effectiveStatus) && closedAt !== effectiveStatus);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
@@ -175,19 +188,25 @@ export default function App() {
   }, [analysis]);
 
   const goWorkspace = useCallback(() => setScreen('workspace'), []);
-  const closeSheet = useCallback(() => { setReviewOpen(false); setClosedAt(status); }, [status]);
+  const closeSheet = useCallback(() => { setReviewOpen(false); setClosedAt(effectiveStatus); }, [effectiveStatus]);
 
   const pill: { text: string; tone: Tone } | null = (() => {
-    if (status === 'resolved') return { text: 'Recovered', tone: 'good' };
-    if (status === 'failed') return { text: 'Recovery failed', tone: 'bad' };
-    if (status === 'applying' || status === 'verifying') return { text: 'Swapping & checking', tone: 'shadow' };
+    if (effectiveStatus === 'resolved') return { text: 'Recovered', tone: 'good' };
+    if (effectiveStatus === 'failed') return { text: 'Recovery failed', tone: 'bad' };
+    if (effectiveStatus === 'applying' || effectiveStatus === 'verifying') return { text: 'Swapping & checking', tone: 'shadow' };
+    // Shows before `effectiveStatus` exists at all: that needs the backend to have
+    // named a scenario, which only happens once diagnosis finishes (several seconds
+    // in) — without this, every screen except LiveIncident.tsx itself (which reads
+    // the raw incident directly) stays silent for that whole window.
+    if (!effectiveStatus && liveIncidentStatus === 'diagnosing') return { text: 'Diagnosing a live incident…', tone: 'bad' };
+    if (!effectiveStatus && liveIncidentStatus === 'awaiting_approval') return { text: 'Live incident awaiting approval', tone: 'bad' };
     switch (screen) {
       case 'landing': return null;
       case 'analysing': return { text: 'Analysing', tone: 'accent' };
       case 'report': { const n = liveAnalysis?.layers.filter((l) => l.status !== 'ok').length ?? 0; return { text: `${n} layer${n === 1 ? '' : 's'} need attention`, tone: n ? 'bad' : 'good' }; }
       case 'fullreport': return { text: `Health score ${liveAnalysis?.score ?? ''}`, tone: 'accent' };
       case 'creating': return { text: 'Creating Shadow Box', tone: 'shadow' };
-      case 'live': return { text: liveIssueLayer ? 'Shadow Paging' : 'Live', tone: 'shadow' };
+      case 'live': return { text: 'Live', tone: 'shadow' };
       default: return testingLayer !== null ? { text: 'Testing in Shadow Box', tone: 'shadow' } : { text: `${fixedLayers.size} fix${fixedLayers.size === 1 ? '' : 'es'} passed`, tone: fixedLayers.size ? 'good' : 'neutral' };
     }
   })();
@@ -227,17 +246,17 @@ export default function App() {
               {liveAnalysis && screen === 'fullreport' && (
                 <FullReport analysis={liveAnalysis} onBack={() => setScreen('report')} onOpenLayer={(i) => { setLayer(i); setScreen('report'); }}
                   onCreateShadow={createShadow}
-                  onWatchLive={() => { setLiveConfirmed(true); setScreen('live'); }}
-                  onLayerIssue={(i) => { setLiveConfirmed(false); setLiveIssueLayer(liveAnalysis.layers[i].name); setScreen('live'); }} />
+                  onWatchLive={() => { setLiveIssueLayer(null); setScreen('live'); }}
+                  onLayerIssue={(i) => { setLiveIssueLayer(liveAnalysis.layers[i].name); setScreen('live'); }} />
               )}
-              {screen === 'live' && <LiveIncident onBack={() => setScreen(analysis ? 'fullreport' : 'landing')} startConfirmed={liveConfirmed} issueLayer={liveIssueLayer} />}
+              {screen === 'live' && <LiveIncident onBack={() => setScreen(analysis ? 'fullreport' : 'landing')} issueLayer={liveIssueLayer} />}
               {analysis && screen === 'creating' && <Creating analysis={analysis} onDone={goWorkspace} />}
-              {analysis && screen === 'workspace' && (
-                <Workspace analysis={analysis} index={layer} onIndex={setLayer} recState={recState} flowStep={flowStep} onOption={setOption}
+              {liveAnalysis && screen === 'workspace' && (
+                <Workspace analysis={liveAnalysis} index={layer} onIndex={setLayer} recState={recState} flowStep={flowStep} approved={liveApproved} onOption={setOption}
                   onTestRec={testRec} fixedLayers={fixedLayers} testingLayer={testingLayer} flipped={testingLayer === layer || justDone === layer} error={testErr} />
               )}
-              {analysis && screen === 'compare' && (
-                <CompareView analysis={analysis} side={side} onSide={setSide} index={layer} onIndex={setLayer} fixedLayers={fixedLayers} canReview={changes.length > 0 && status === 'awaiting_approval'} onReview={() => { setClosedAt(null); setReviewOpen(true); }} />
+              {liveAnalysis && screen === 'compare' && (
+                <CompareView analysis={liveAnalysis} side={side} onSide={setSide} index={layer} onIndex={setLayer} fixedLayers={fixedLayers} canReview={changes.length > 0 && effectiveStatus === 'awaiting_approval'} onReview={() => { setClosedAt(null); setReviewOpen(true); }} />
               )}
             </PresenceContext.Provider>
           </motion.div>
@@ -246,7 +265,21 @@ export default function App() {
 
       <AnimatePresence>
         {sheetVisible && (
-          <ReviewSheet key={'sheet-' + (incident?.id ?? '')} changes={changes} status={status} prUrl={incident?.pr_url ?? null} onApprove={approve} onUndo={undo} onClose={closeSheet} />
+          <ReviewSheet
+            key={'sheet-' + (incident?.id ?? '')}
+            changes={changes}
+            status={effectiveStatus}
+            prUrl={liveApplied ? (liveRec?.recommendation.pr_url ?? null) : (incident?.pr_url ?? null)}
+            canUndo={!liveApplied}
+            report={liveApplied && liveRec ? {
+              before: liveRec.recommendation.before_metrics,
+              after: liveRec.recommendation.after_metrics,
+              timeToResolve: liveRec.recommendation.time_to_resolve,
+            } : null}
+            onApprove={approve}
+            onUndo={undo}
+            onClose={closeSheet}
+          />
         )}
       </AnimatePresence>
     </div>

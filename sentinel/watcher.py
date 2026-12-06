@@ -13,7 +13,7 @@ THRESHOLDS = {
     "cpu": 3.0,
     "errors": 3.0,
 }
-BASELINE_WINDOW = 10  # ~20s of warm-up at the 2s poll interval
+BASELINE_WINDOW = 10  # ~10s of warm-up at brain.py's 1s poll interval
 MIN_SAMPLES_BEFORE_DETECTING = 5
 
 

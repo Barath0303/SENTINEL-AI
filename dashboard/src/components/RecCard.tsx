@@ -10,6 +10,7 @@ interface Props {
   rec: Rec;
   state: TestState;
   flowStep: number;              // how far the test has got (while testing)
+  approved?: boolean;            // for a real rec: has the human actually approved it yet
   open: boolean;
   onToggle: () => void;
   onOption: (optId: string, value: number) => void;
@@ -21,7 +22,7 @@ interface Props {
  * Open = why, the score explained in plain words, options you can change,
  * and the steps the fix will run through (they light up while testing).
  */
-const RecCard = forwardRef<HTMLDivElement, Props>(function RecCard({ rec, state, flowStep, open, onToggle, onOption, onTest }, ref) {
+const RecCard = forwardRef<HTMLDivElement, Props>(function RecCard({ rec, state, flowStep, approved, open, onToggle, onOption, onTest }, ref) {
   const tested = state === 'passed';
   const score = recScore(rec, tested);
   const parts = [
@@ -35,7 +36,7 @@ const RecCard = forwardRef<HTMLDivElement, Props>(function RecCard({ rec, state,
       <button className="rec-top" onClick={onToggle} aria-expanded={open}>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <span className="chip" style={{ background: rec.source === 'code' ? 'var(--accent-soft)' : 'var(--warn-soft)', color: rec.source === 'code' ? 'var(--accent)' : 'var(--warn)' }}>
-            {rec.source === 'code' ? 'From your code' : 'From live numbers (simulated)'}
+            {rec.source === 'code' ? 'From your code' : rec.real ? 'From the live incident' : 'From live numbers (simulated)'}
           </span>
           <span style={{ flex: 1 }} />
           <motion.span animate={{ rotate: open ? 180 : 0 }} style={{ color: 'var(--text-3)', fontSize: 14 }}>▾</motion.span>
@@ -92,7 +93,9 @@ const RecCard = forwardRef<HTMLDivElement, Props>(function RecCard({ rec, state,
               <div className="sec-title">What happens in the Shadow Box</div>
               <ol className="flow">
                 {rec.flow.map((s, k) => {
-                  const done = tested || (state === 'testing' && k < flowStep) || (state === 'failed' && k < rec.flow.length - 1);
+                  // the real fix's last step is "Wait for approval" — only genuinely done once it has been
+                  const isLiveWaitStep = rec.real && k === rec.flow.length - 1;
+                  const done = isLiveWaitStep ? !!approved : tested || (state === 'testing' && k < flowStep) || (state === 'failed' && k < rec.flow.length - 1);
                   const active = state === 'testing' && k === flowStep;
                   const failedHere = state === 'failed' && k === rec.flow.length - 1;
                   return (

@@ -35,6 +35,23 @@ export interface BrainIncident {
   timeline: { step: string; timestamp: number }[];
   status: BrainIncidentStatus;
   trust_score?: number;
+  pr_url?: string | null;
+}
+
+export interface LiveRecommendation {
+  id: string;
+  scenario: string;
+  title: string;
+  impact: string;
+  detail: string | null;
+  trust_score: number | null;
+  status: BrainIncidentStatus;
+  test: 'testing' | 'passed' | 'failed';
+  sandbox_result: BrainIncident['sandbox_result'];
+  pr_url: string | null;
+  before_metrics: Record<string, number> | null;
+  after_metrics: Record<string, number> | null;
+  time_to_resolve: number | null;
 }
 
 async function get<T>(path: string): Promise<T> {
@@ -46,6 +63,7 @@ async function get<T>(path: string): Promise<T> {
 export const getStatus = () => get<BrainStatus>('/status');
 export const getIncident = () => get<BrainIncident | null>('/incident');
 export const getDbLatency = () => get<{ db_latency_ms: number }>('/db-latency');
+export const getRecommendation = () => get<LiveRecommendation | null>('/recommendation');
 
 export async function reset(): Promise<void> {
   await fetch(BRAIN_URL + '/reset', { method: 'POST' });

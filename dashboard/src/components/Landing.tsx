@@ -11,7 +11,7 @@ export default function Landing({ onAnalyse, onDemo }: { onAnalyse: (owner: stri
   return (
     <div className="landing">
       <div className="landing-inner">
-        <motion.h1 initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={spring.gentle}>Sentinel</motion.h1>
+        <motion.h1 initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={spring.gentle}>Shadow Sentinel</motion.h1>
         <motion.p className="lead" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring.gentle, delay: 0.06 }}>
           To check, paste a public GitHub repo. We split it into layers, find what's wrong, and prove each fix on a copy.
         </motion.p>

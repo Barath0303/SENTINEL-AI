@@ -13,6 +13,7 @@ from flask import Flask, jsonify, request
 from flask_cors import CORS
 
 import config
+import github_pr
 import history
 import trust
 from diagnosis import diagnose
@@ -25,10 +26,19 @@ ROUTER_URL = "http://127.0.0.1:8080"  # "localhost" measured ~2s slower per call
 BLUE_URL = "http://127.0.0.1:5001"
 DB_URL = "http://127.0.0.1:5003"  # brain runs on the host, so it reaches shop-db via its mapped port
 GREEN_PORT = 5002
-WATCH_POLL_INTERVAL_SECONDS = 2
+WATCH_POLL_INTERVAL_SECONDS = 1  # tuned down from 2s for faster live-demo detection
 EVIDENCE_WAIT_SECONDS = 6  # >= 2x the shop-app error loop's 3s interval, so evidence has landed
 IMAGE_TAG = "shop-app:v1-good"  # bad_update/rollback scenario will use v2-buggy later
 DEPENDENCY_NOTES = {"slow_db": "App depends on DB"}  # §2a #4
+# What each fix actually buys you — shown on the dashboard's one real Shadow
+# Box recommendation card (the rest of that screen's cards are simulated
+# repo-analysis suggestions with no real fix behind them to connect to).
+RECOMMENDATION_IMPACT = {
+    "memory_leak": "Frees the leaked memory before the container is OOM-killed",
+    "traffic_flood": "Adds capacity so legitimate users aren't starved by the flood",
+    "slow_db": "Clears whatever's holding connections and slowing every query",
+    "bad_update": "Reverts to the last known-good image",
+}
 
 app = Flask(__name__)
 CORS(app)
@@ -49,6 +59,7 @@ def _new_incident(snapshot: dict) -> dict:
         "dependency_note": None,
         "timeline": [{"step": "detected", "timestamp": time.time()}],
         "status": "diagnosing",
+        "pr_url": None,
         "_before_metrics": snapshot["metrics"],
         "_started_at": time.time(),
     }
@@ -178,6 +189,13 @@ def _run_apply_fix(incident: dict) -> None:
             incident["timeline"].append({"step": "swapped", "timestamp": time.time()})
         healthy = _post_swap_health_check(new_urls)
 
+    # Real production metrics after the fix, for the before/after report — polled
+    # outside the lock since it's a couple of HTTP calls, same as elsewhere here.
+    try:
+        after_metrics = _watcher.poll()["metrics"]
+    except requests.RequestException:
+        after_metrics = None
+
     with _lock:
         if healthy:
             incident["status"] = "resolved"
@@ -186,8 +204,10 @@ def _run_apply_fix(incident: dict) -> None:
             incident["status"] = "failed"
             incident["timeline"].append({"step": "recovery failed", "timestamp": time.time()})
 
+        incident["_after_metrics"] = after_metrics
         _watcher.reset_baselines()  # re-warm against the post-fix healthy state, not the old one
         resolved_at = time.time()
+        incident["_resolved_at"] = resolved_at
         history.record(
             scenario=incident["scenario"] or "unknown",
             cause=incident["diagnosis"]["evidence"] if incident["diagnosis"] else "diagnosis inconclusive",
@@ -196,8 +216,18 @@ def _run_apply_fix(incident: dict) -> None:
             resolved_at=resolved_at,
         )
 
+    # Runs after the lock is released and the dashboard already sees "resolved" —
+    # a slow or unreachable GitHub shouldn't delay that transition. Nothing else
+    # mutates this incident once it's finished, so reading it here is safe.
+    if healthy:
+        pr_url = github_pr.open_incident_pr(incident)
+        if pr_url:
+            with _lock:
+                incident["pr_url"] = pr_url
+                incident["timeline"].append({"step": "PR opened", "timestamp": time.time()})
 
-def _post_swap_health_check(urls: list[str], duration: int = 60, interval: int = 3) -> bool:
+
+def _post_swap_health_check(urls: list[str], duration: int = 20, interval: int = 3) -> bool:
     deadline = time.time() + duration
     while time.time() < deadline:
         for url in urls:
@@ -259,6 +289,52 @@ def get_incident():
         if _incident is None:
             return jsonify(None)
         return jsonify({k: v for k, v in _incident.items() if not k.startswith("_")})
+
+
+@app.route("/recommendation")
+def recommendation():
+    """The one real fix for whatever incident is currently active, reshaped
+    for the dashboard's Shadow Box card. Reads the same _incident the rest
+    of this module already maintains — no separate state, so it can never
+    drift from what /incident and /approve actually act on."""
+    with _lock:
+        incident = _incident
+        scenario = incident["scenario"] if incident else None
+        if incident is None or scenario is None:
+            return jsonify(None)
+        diagnosis = incident["diagnosis"]
+        sandbox_result = incident["sandbox_result"]
+        status = incident["status"]
+        trust_score = incident.get("trust_score")
+        pr_url = incident.get("pr_url")
+        before_metrics = incident.get("_before_metrics")
+        after_metrics = incident.get("_after_metrics")
+        time_to_resolve = (
+            incident["_resolved_at"] - incident["_started_at"] if incident.get("_resolved_at") else None
+        )
+
+    if status == "diagnosing" or sandbox_result is None:
+        test = "testing"
+    else:
+        test = "passed" if sandbox_result["passed"] else "failed"
+
+    return jsonify(
+        {
+            "id": f"live-{scenario}",
+            "scenario": scenario,
+            "title": FIXES.get(scenario, {}).get("label", "apply the detected fix").capitalize(),
+            "impact": RECOMMENDATION_IMPACT.get(scenario, ""),
+            "detail": diagnosis["evidence"] if diagnosis else None,
+            "trust_score": trust_score,
+            "status": status,
+            "test": test,
+            "sandbox_result": sandbox_result,
+            "pr_url": pr_url,
+            "before_metrics": before_metrics,
+            "after_metrics": after_metrics,
+            "time_to_resolve": time_to_resolve,
+        }
+    )
 
 
 def _start_apply(incident: dict) -> None:

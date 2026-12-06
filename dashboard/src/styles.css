@@ -111,11 +111,11 @@ button { cursor: pointer; }
 /* ───────── analysing ───────── */
 .analyse { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; }
 .iso-stage { width: 640px; height: 520px; perspective: 1400px; display: flex; align-items: center; justify-content: center; }
-.iso { position: relative; width: 440px; height: 280px; transform-style: preserve-3d; }
+.iso { position: relative; width: 440px; height: 280px; transform-style: preserve-3d; will-change: transform; }
 .slice {
   position: absolute; inset: 0; border-radius: 14px; border: 1px solid var(--line-strong);
   background: rgba(255, 255, 255, 0.92); box-shadow: 0 20px 40px rgba(15, 23, 42, 0.12);
-  overflow: hidden;
+  overflow: hidden; will-change: transform, opacity;
 }
 .slice-label {
   position: absolute; left: calc(100% + 18px); top: 50%; transform: translateY(-50%);
@@ -270,7 +270,7 @@ button { cursor: pointer; }
 .swap-row { display: flex; align-items: center; gap: 16px; margin: 8px 0 18px; }
 .swap-box { flex: 1; border-radius: 14px; padding: 14px; font-size: 13px; }
 .swap-lane { position: relative; width: 120px; height: 20px; }
-.swap-lane span { position: absolute; top: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--shadow); }
+.swap-lane span { position: absolute; top: 6px; left: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--shadow); will-change: transform, opacity; }
 .ring { width: 96px; height: 96px; }
 .pr-card { border: 1px solid var(--line); border-radius: 16px; padding: 16px; display: flex; align-items: center; gap: 14px; background: var(--surface-2); }
 
