@@ -13,7 +13,7 @@ export type AnalyseRequest = { owner: string; name: string } | null; // null = d
 
 /**
  * Really fetches the repo while the website "splits" into 5 layers in 3D.
- * Falls back to the built-in demo if GitHub can't be reached.
+ * Falls back to the example if GitHub can't be reached.
  */
 export default function Analysing({ request, onDone }: { request: AnalyseRequest; onDone: (a: Analysis) => void }) {
   const [phase, setPhase] = useState(0);
@@ -39,7 +39,7 @@ export default function Analysing({ request, onDone }: { request: AnalyseRequest
     const minWait = new Promise((r) => setTimeout(r, 11300));
     const work: Promise<Analysis> = request
       ? fetchRepo(request.owner, request.name, setMsg).then((raw) => { setMsg('Sorting files into layers and checking the code…'); return buildAnalysis(raw); })
-          .catch((e: Error) => demoAnalysis(`Couldn't read ${request.owner}/${request.name}: ${e.message}. Showing the built-in demo instead.`))
+          .catch((e: Error) => demoAnalysis(`Couldn't read ${request.owner}/${request.name}: ${e.message}. Showing the example instead.`))
       : Promise.resolve(demoAnalysis());
     Promise.all([work, minWait]).then(([a]) => {
       setMsg(`${a.recs.length} things to improve across ${a.layers.filter((l) => l.status !== 'ok').length} layers`);

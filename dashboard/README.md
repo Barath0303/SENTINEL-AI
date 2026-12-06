@@ -18,7 +18,7 @@ team can build and polish the look and motion before the backend is ready.
 
 | # | Screen | File | What happens |
 |---|---|---|---|
-| 1 | Paste repo | `components/Landing.tsx` | Paste any **public GitHub repo** (or use the built-in demo) |
+| 1 | Paste repo | `components/Landing.tsx` | Paste any **public GitHub repo** (or use the example) |
 | 2 | Analysing | `components/Analysing.tsx` | Really fetches the repo while the site splits into 5 glass layers in 3D |
 | 3 | Layers | `components/Report.tsx` | Big layer card (website at true 16:10), layer list, this layer's graph and every layer at a glance. **View full report →** bottom-right |
 | 3b | Full report | `components/FullReport.tsx` | Whole report on one page; ends by asking to **Create Shadow Box** |
@@ -40,7 +40,7 @@ team can build and polish the look and motion before the backend is ready.
 
 GitHub allows **60 API calls per hour** without a login (each analysis uses 3). For more,
 create a `.env` file in this folder with `VITE_GITHUB_TOKEN=your_token` and restart `npm run dev`.
-If GitHub can't be reached, the app falls back to the built-in demo and says so.
+If GitHub can't be reached, the app falls back to the example and says so.
 
 ## Tech
 

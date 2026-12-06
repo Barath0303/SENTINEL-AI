@@ -1,14 +1,14 @@
-// Built-in demo (used when you click "Use the demo" or GitHub can't be reached).
+// Example (used when you click "Use the demo" or GitHub can't be reached).
 import { Analysis } from './types';
 
-export const DEMO_REPO = 'demo/shop-app';
+export const DEMO_REPO = 'MDN360X-cook/shop-app';
 
 export function demoAnalysis(note?: string): Analysis {
   return {
     repo: {
       fullName: DEMO_REPO,
       description: 'Small online shop — Flask API, React front end, PostgreSQL',
-      branch: 'main', stars: 0, url: '#',
+      branch: 'main', stars: 0, url: 'https://github.com/MDN360X-cook/shop-app',
       languages: [{ name: 'Python', pct: 46 }, { name: 'JavaScript', pct: 38 }, { name: 'CSS', pct: 11 }, { name: 'Dockerfile', pct: 5 }],
       fileCount: 64, demo: true, note,
     },

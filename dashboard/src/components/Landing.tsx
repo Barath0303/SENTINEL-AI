@@ -72,7 +72,7 @@ export default function Landing({ onAnalyse, onDemo }: { onAnalyse: (owner: stri
           </AnimatePresence>
         </motion.form>
         <div className="try-demo">
-          No repo handy? <button type="button" onClick={onDemo}>Use the built-in demo</button>
+          No repo handy? <button type="button" onClick={onDemo}>Use the example</button>
         </div>
       </div>
     </div>

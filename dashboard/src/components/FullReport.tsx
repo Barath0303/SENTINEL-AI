@@ -32,7 +32,7 @@ export default function FullReport({ analysis, onBack, onOpenLayer, onCreateShad
 
         <motion.header className="fr-head" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={spring.gentle}>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div className="mono" style={{ fontSize: 12, color: 'var(--text-3)' }}>{a.repo.demo ? 'Built-in demo' : `${a.repo.branch} · ${a.repo.fileCount} files · ★ ${a.repo.stars}`}</div>
+            <div className="mono" style={{ fontSize: 12, color: 'var(--text-3)' }}>{a.repo.demo ? 'Example' : `${a.repo.branch} · ${a.repo.fileCount} files · ★ ${a.repo.stars}`}</div>
             <h1>{a.repo.fullName}</h1>
             {a.repo.description && <p className="fr-desc">{a.repo.description}</p>}
             {a.repo.note && <p className="note">{a.repo.note}</p>}
