@@ -86,7 +86,7 @@ export default function LayerVisual({ layer, analysis, w, h, fixed = false }: Pr
           <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
             <Gauge label="Memory · cap 256 MB" value={`${mem} MB`} pct={memPct} color={mem > 180 ? '#dc2626' : '#16a34a'} />
             <Gauge label="CPU" value={fixed ? '15%' : layer.status === 'ok' ? '14%' : '41%'} pct={fixed ? 15 : layer.status === 'ok' ? 14 : 41} color={fixed || layer.status === 'ok' ? '#16a34a' : '#d97706'} />
-            <div style={{ fontSize: 15, color: '#8b93a1' }}>Runtime numbers are simulated until Sentinel runs this app.</div>
+            <div style={{ fontSize: 15, color: '#8b93a1' }}>Runtime numbers are simulated until Shadow Sentinel runs this app.</div>
           </div>
         </div>
       );

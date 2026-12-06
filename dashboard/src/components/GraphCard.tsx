@@ -37,8 +37,8 @@ export default function GraphCard({ layer, index, shadowFixed, single = false }:
       </div>
       <svg width="100%" height={H} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={`${m.label}: original vs Shadow Box`}>
         <line x1="0" y1={H - 6} x2={W} y2={H - 6} stroke="var(--line)" />
-        <motion.path d={dShadow} fill="none" stroke="var(--shadow)" strokeWidth={2.5} strokeDasharray="6 4" initial={{ d: dShadow, opacity: shadowFixed ? 1 : 0 }} animate={{ d: dShadow, opacity: shadowFixed ? 1 : 0 }} transition={spring.gentle} />
-        <motion.path d={dOriginal} fill="none" stroke="var(--original)" strokeWidth={2.5} initial={{ d: dOriginal, ...draw(0) }} animate={{ d: dOriginal, ...draw(1) }} transition={{ ...spring.gentle, pathLength: { duration: 0.8 } }} />
+        <motion.path d={dShadow} fill="none" stroke="var(--shadow)" strokeWidth={2.5} strokeDasharray="6 4" initial={false} animate={{ d: dShadow, opacity: shadowFixed ? 1 : 0 }} transition={spring.gentle} />
+        <motion.path d={dOriginal} fill="none" stroke="var(--original)" strokeWidth={2.5} initial={draw(0)} animate={{ d: dOriginal, ...draw(1) }} transition={{ ...spring.gentle, pathLength: { duration: 0.8 } }} />
       </svg>
       <div className="legend">
         <span><i style={{ background: 'var(--original)' }} />Original</span>

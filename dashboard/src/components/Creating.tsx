@@ -4,7 +4,7 @@ import { Analysis } from '../types';
 import { easeOut, spring } from '../motion';
 import { Check } from './Icons';
 
-const TINT = ['#ffffff', '#e0e7ff', '#ede9fe', '#ccfbf1', '#fef3c7'];
+const TINT = ['#ffffff', '#e3e9ff', '#ede3ff', '#d4f7f9', '#fef3c7'];
 const LIFT = 46;            // px between plates in 3D
 const COL_W = 460;          // width of each stack column
 const RIGHT_X = 560;        // where the Shadow Box column starts
@@ -33,12 +33,6 @@ export default function Creating({ analysis, onDone }: { analysis: Analysis; onD
     setTimeout(() => setPhase(5), t0 + layers.length * STEP_MS + 150);
   }, [layers]);
 
-  useEffect(() => {
-    if (phase !== 5) return;
-    const t = setTimeout(onDone, 2600);
-    return () => clearTimeout(t);
-  }, [phase, onDone]);
-
   const ready = phase === 5;
   const current = phase >= 0 && phase < 5 ? layers[phase] : null;
   const anchorY = (i: number) => STAGE_H / 2 + 70 - 0.85 * (4 - i) * LIFT; // screen y of plate i centre
@@ -50,7 +44,7 @@ export default function Creating({ analysis, onDone }: { analysis: Analysis; onD
         <div className="iso-col" style={{ left: 0, width: COL_W }}>
           <motion.div className="iso" initial={{ rotateX: 58, rotateZ: -34, y: 70, opacity: 0 }} animate={{ rotateX: 58, rotateZ: -34, y: 70, opacity: 1 }} transition={spring.gentle}>
             {[4, 3, 2, 1, 0].map((i) => (
-              <motion.div key={i} className="slice" style={{ background: TINT[i] }} initial={{ z: (4 - i) * LIFT }} animate={{ z: (4 - i) * LIFT, borderColor: phase === i ? '#7c3aed' : '#d4d8de', boxShadow: phase === i ? '0 0 0 3px rgba(124,58,237,.25), 0 20px 40px rgba(15,23,42,.12)' : '0 20px 40px rgba(15,23,42,.12)' }} transition={{ duration: 0.3 }}>
+              <motion.div key={i} className="slice" style={{ background: TINT[i] }} initial={{ z: (4 - i) * LIFT }} animate={{ z: (4 - i) * LIFT, borderColor: phase === i ? '#7d2ae8' : '#d4d8de', boxShadow: phase === i ? '0 0 0 3px rgba(125,42,232,.25), 0 20px 40px rgba(15,23,42,.12)' : '0 20px 40px rgba(15,23,42,.12)' }} transition={{ duration: 0.3 }}>
                 <Plate i={i} />
                 {phase === i && (
                   <motion.div className="scan" initial={{ left: '-30%' }} animate={{ left: '110%' }} transition={{ duration: STEP_MS / 1000 * 0.7, ease: 'easeInOut' }} />
@@ -90,9 +84,9 @@ export default function Creating({ analysis, onDone }: { analysis: Analysis; onD
                     z: (4 - i) * LIFT,
                     opacity: begun ? 1 : 0,
                     clipPath: begun ? 'inset(0 0% 0 0)' : 'inset(0 100% 0 0)',
-                    background: done ? '#f5f3ff' : 'rgba(245,243,255,0)',
-                    borderColor: '#a78bfa',
-                    boxShadow: ready ? '0 0 0 3px rgba(124,58,237,.35), 0 24px 60px rgba(124,58,237,.25)' : '0 20px 40px rgba(15,23,42,.10)',
+                    background: done ? '#f4edff' : 'rgba(245,243,255,0)',
+                    borderColor: '#b38bff',
+                    boxShadow: ready ? '0 0 0 3px rgba(125,42,232,.35), 0 24px 60px rgba(125,42,232,.25)' : '0 20px 40px rgba(15,23,42,.10)',
                   }}
                   transition={{ duration: 0.55, ease: easeOut }}
                   style={{ borderStyle: done ? 'solid' : 'dashed', borderWidth: 1.5 }}>
@@ -147,15 +141,15 @@ export default function Creating({ analysis, onDone }: { analysis: Analysis; onD
 function Plate({ i, shadow = false }: { i: number; shadow?: boolean }) {
   if (i === 0) {
     return (
-      <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', background: shadow ? '#f5f3ff' : '#f1f5f9', borderRadius: 14, overflow: 'hidden' }}>
-        <div style={{ height: 26, background: shadow ? '#6d28d9' : '#1e293b' }} />
+      <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', background: shadow ? '#f4edff' : '#f1f5f9', borderRadius: 14, overflow: 'hidden' }}>
+        <div style={{ height: 26, background: shadow ? '#6a1fd0' : '#1e293b' }} />
         <div style={{ flex: 1, display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 8, padding: 10 }}>
-          {(shadow ? ['#a78bfa', '#c4b5fd', '#a78bfa', '#c4b5fd'] : ['#0f766e', '#e11d48', '#dc2626', '#1d4ed8']).map((c, k) => <div key={k} style={{ background: c, borderRadius: 8 }} />)}
+          {(shadow ? ['#b38bff', '#d4bfff', '#b38bff', '#d4bfff'] : ['#0f766e', '#e11d48', '#dc2626', '#1d4ed8']).map((c, k) => <div key={k} style={{ background: c, borderRadius: 8 }} />)}
         </div>
       </div>
     );
   }
-  const line = shadow ? '#a78bfa' : ['', '#a5b4fc', '#c4b5fd', '#5eead4', '#fcd34d'][i];
+  const line = shadow ? '#b38bff' : ['', '#9fb4ff', '#d4bfff', '#5fdde5', '#fcd34d'][i];
   return (
     <div style={{ position: 'absolute', inset: 16, display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 10 }}>
       {Array.from({ length: 6 }, (_, k) => <div key={k} style={{ borderRadius: 8, border: '1.5px dashed ' + line }} />)}

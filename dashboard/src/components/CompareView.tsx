@@ -117,8 +117,8 @@ export default function CompareView({ analysis, side, onSide, index, onIndex, fi
                       {isShadow ? 'SHADOW BOX · test traffic' : 'ORIGINAL · live'}
                     </span>
                   </div>
-                  <motion.div className="browser" layout transition={spring.normal} style={{ height: frameH, borderColor: isShadow ? '#c4b5fd' : 'var(--line)' }}>
-                    <div className="browser-bar" style={{ height: CHROME, background: isShadow ? '#faf5ff' : 'var(--surface-2)' }}>
+                  <motion.div className="browser" layout transition={spring.normal} style={{ height: frameH, borderColor: isShadow ? '#d4bfff' : 'var(--line)' }}>
+                    <div className="browser-bar" style={{ height: CHROME, background: isShadow ? '#f9f5ff' : 'var(--surface-2)' }}>
                       <i /><i /><i />
                       <span className="url mono">{isShadow ? 'shadow.' : ''}{analysis.repo.fullName.split('/')[1]}.app/{layer.kind === 'website' ? '' : layer.kind}</span>
                       {isShadow && fixed && <span className="chip" style={{ background: 'var(--good-soft)', color: 'var(--good)' }}><Check size={12} /> fix applied</span>}

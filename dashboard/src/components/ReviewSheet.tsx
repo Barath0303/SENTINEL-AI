@@ -137,7 +137,7 @@ export default function ReviewSheet({ changes, status, prUrl, canUndo = true, re
           {stage === 'review' && (
             <motion.div key="review" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
               <h2 style={{ margin: '0 0 4px', fontSize: 22 }}>Review &amp; apply</h2>
-              <p style={{ margin: '0 0 12px', color: 'var(--text-2)', fontSize: 14 }}>These passed in the Shadow Box. Approving swaps live traffic to the fixed copy, then checks it stays healthy for 20 s.</p>
+              <p style={{ margin: '0 0 12px', color: 'var(--text-2)', fontSize: 14 }}>These passed in the Shadow Box. Approving swaps live traffic to the fixed copy, then checks it stays healthy for 60 s.</p>
               {changes.map((c, k) => (
                 <motion.label key={c.id} className="change" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring.normal, delay: 0.05 * k }}>
                   <input type="checkbox" checked={!!picked[c.id]} onChange={(e) => setPicked({ ...picked, [c.id]: e.target.checked })} />
@@ -161,7 +161,7 @@ export default function ReviewSheet({ changes, status, prUrl, canUndo = true, re
                 <div className="swap-box" style={{ background: 'var(--original-soft)', color: 'var(--original)' }}><strong>Original</strong><br />stays alive for undo</div>
                 <div className="swap-lane" aria-hidden="true">
                   {[0, 1, 2, 3, 4].map((k) => (
-                    <motion.span key={k} initial={{ x: 0, opacity: 0 }} animate={{ x: 112, opacity: [0, 1, 1, 0] }} transition={{ duration: 1, repeat: Infinity, delay: k * 0.2, ease: 'linear' }} />
+                    <motion.span key={k} initial={{ left: 0, opacity: 0 }} animate={{ left: 112, opacity: [0, 1, 1, 0] }} transition={{ duration: 1, repeat: Infinity, delay: k * 0.2, ease: 'linear' }} />
                   ))}
                 </div>
                 <motion.div className="swap-box" animate={{ background: stage === 'verifying' ? 'var(--good-soft)' : 'var(--shadow-soft)', color: stage === 'verifying' ? 'var(--good)' : 'var(--shadow)' }} transition={{ duration: 0.5 }}>
@@ -172,9 +172,9 @@ export default function ReviewSheet({ changes, status, prUrl, canUndo = true, re
                 <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={spring.gentle} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
                   <svg className="ring" viewBox="0 0 100 100" aria-hidden="true">
                     <circle cx="50" cy="50" r="42" fill="none" stroke="var(--line)" strokeWidth="8" />
-                    <motion.circle cx="50" cy="50" r="42" fill="none" stroke="var(--good)" strokeWidth="8" strokeLinecap="round" style={{ rotate: -90, transformOrigin: '50% 50%' }} initial={draw(0)} animate={draw(1)} transition={{ duration: 20, ease: 'linear' }} />
+                    <motion.circle cx="50" cy="50" r="42" fill="none" stroke="var(--good)" strokeWidth="8" strokeLinecap="round" style={{ rotate: -90, transformOrigin: '50% 50%' }} initial={draw(0)} animate={draw(1)} transition={{ duration: 60, ease: 'linear' }} />
                   </svg>
-                  <div style={{ fontWeight: 600 }}>Confirming recovery for 20 s…</div>
+                  <div style={{ fontWeight: 600 }}>Confirming recovery for 60 s…</div>
                   {USE_MOCK && <div style={{ fontSize: 12, color: 'var(--text-3)' }}>(mock backend: finishes early)</div>}
                 </motion.div>
               )}
@@ -188,7 +188,7 @@ export default function ReviewSheet({ changes, status, prUrl, canUndo = true, re
                 <Check size={32} color="var(--good)" />
               </motion.div>
               <h2 style={{ textAlign: 'center', margin: '0 0 4px' }}>Recovered and verified</h2>
-              <p style={{ textAlign: 'center', color: 'var(--text-2)', margin: '0 0 18px' }}>Healthy for 20 s after the swap.</p>
+              <p style={{ textAlign: 'center', color: 'var(--text-2)', margin: '0 0 18px' }}>Healthy for 60 s after the swap.</p>
               <motion.div className="pr-card" initial={{ rotateX: -90, opacity: 0 }} animate={{ rotateX: 0, opacity: 1 }} transition={{ ...spring.normal, delay: 0.25 }} style={{ transformPerspective: 800 }}>
                 <Git size={22} />
                 <div style={{ flex: 1 }}>

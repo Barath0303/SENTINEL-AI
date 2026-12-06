@@ -15,7 +15,7 @@ import type { Analysis, Rec } from './types';
 
 const STEP_MS = 650; // per step of a fix's flow
 const APPLY_MS = 1600; // swapping traffic
-const VERIFY_MS = 3000; // the real check after a swap is 20 s
+const VERIFY_MS = 3000; // the real check after a swap is 60 s
 const LATENCY = 80;
 
 let incident: Incident | null = null;

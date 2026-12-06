@@ -27,7 +27,7 @@ export default function LayerCard({ analysis, layer, index, variant, fixed = fal
   const st = fixed ? { text: 'Fixed', bg: 'var(--good-soft)', fg: 'var(--good)' } : STATUS[layer.status];
   const shadow = variant === 'shadow';
   return (
-    <div className="lc" style={shadow ? { borderColor: '#ddd6fe' } : undefined}>
+    <div className="lc" style={shadow ? { borderColor: '#e6d9ff' } : undefined}>
       <div className="lc-head">
         <span className="lc-num" style={shadow ? { background: 'var(--shadow-soft)', color: 'var(--shadow)' } : undefined}>{index + 1}</span>
         <div style={{ minWidth: 0 }}>

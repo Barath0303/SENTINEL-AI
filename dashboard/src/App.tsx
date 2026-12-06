@@ -212,7 +212,7 @@ export default function App() {
   })();
 
   return (
-    <div className="app">
+    <div className={"app" + (screen === 'landing' ? " is-landing" : "")}>
       <TopBar repo={analysis?.repo.fullName ?? (request ? `${request.owner}/${request.name}` : null)} status={pill}>
         <AnimatePresence mode="popLayout">
           {screen === 'compare' && (

@@ -12,7 +12,7 @@ interface Props {
   onLayerIssue: (i: number) => void;
 }
 
-const LANG_COLORS = ['#2563eb', '#16a34a', '#d97706', '#7c3aed', '#64748b'];
+const LANG_COLORS = ['#2563eb', '#16a34a', '#d97706', '#7d2ae8', '#64748b'];
 const STATUS = {
   ok: { text: 'Healthy', bg: 'var(--good-soft)', fg: 'var(--good)' },
   warn: { text: 'Check', bg: 'var(--warn-soft)', fg: 'var(--warn)' },

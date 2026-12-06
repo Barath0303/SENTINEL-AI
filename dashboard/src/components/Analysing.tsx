@@ -7,7 +7,7 @@ import { Analysis } from '../types';
 import { spring } from '../motion';
 
 const NAMES = ['Website', 'Layout & interactions', 'API', 'App server', 'Database'];
-const TINT = ['#ffffff', '#e0e7ff', '#ede9fe', '#ccfbf1', '#fef3c7'];
+const TINT = ['#ffffff', '#e3e9ff', '#ede3ff', '#d4f7f9', '#fef3c7'];
 
 export type AnalyseRequest = { owner: string; name: string } | null; // null = demo
 
@@ -89,7 +89,7 @@ function MiniSite() {
 }
 
 function Grid({ i }: { i: number }) {
-  const line = ['', '#a5b4fc', '#c4b5fd', '#5eead4', '#fcd34d'][i];
+  const line = ['', '#9fb4ff', '#d4bfff', '#5fdde5', '#fcd34d'][i];
   return (
     <div style={{ position: 'absolute', inset: 16, display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 10 }}>
       {Array.from({ length: 6 }, (_, k) => <div key={k} style={{ borderRadius: 8, border: '1.5px dashed ' + line }} />)}

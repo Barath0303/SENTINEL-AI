@@ -1,6 +1,6 @@
 // ─────────────────────────────────────────────────────────────
 // Everything the UI still SIMULATES goes through here: testing a fix
-// in the Shadow Box, the swap + 20 s check + pull request, the PIN
+// in the Shadow Box, the swap + 60 s check + pull request, the PIN
 // check and undo. Shapes follow the Sentinel API contract v3
 // (see ../sentinel-ui/TRACK_B.md §3).
 //
